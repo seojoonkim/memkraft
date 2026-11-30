@@ -1035,6 +1035,12 @@ class MemKraftMemoryProvider(MemoryProvider):
         # Recall already refuses to surface it, so keep only a short stub and
         # do not mine it for entities.
         cron_prompt = bool(user_content) and _is_cron_job_prompt(user_content)
+        if cron_prompt and (assistant_content or "").strip() == "[SILENT]":
+            # A silent scheduled run delivered nothing and learned nothing: its
+            # only content is the job stub plus "[SILENT]".  Storing it adds an
+            # artifact, a live-note chunk and an extraction pass per run (about a
+            # third of a busy profile's store) that recall already never serves.
+            return
         if cron_prompt:
             user_content = _cron_prompt_stub(user_content)
         turn = "User: {}\nAssistant: {}".format(user_content, assistant_content)
