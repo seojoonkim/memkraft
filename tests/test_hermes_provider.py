@@ -512,6 +512,26 @@ def test_cron_job_prompt_is_stored_as_stub_but_outcome_is_kept(tmp_path):
     assert "7 entries archived" in recall
 
 
+def test_silent_cron_run_is_not_stored(tmp_path):
+    """A scheduled run that answered only [SILENT] leaves nothing in the store."""
+    provider = MemKraftMemoryProvider()
+    session = "cron_quiet_20261201_083000"
+    provider.initialize(session, hermes_home=str(tmp_path))
+    prompt = ("[IMPORTANT: You are running as a scheduled cron job. DELIVERY: your final "
+              "response is delivered automatically.]\n\nCheck the HeronSlate queue.")
+    provider.sync_turn(prompt, "[SILENT]", session_id=session)
+    base = provider._store.base_dir
+    stored = list((base / "artifacts").glob("*.md")) + list((base / "live-notes").glob("*.md"))
+    assert stored == []
+
+    # A cron run with a real outcome, and an ordinary chat that says [SILENT], are kept.
+    provider.sync_turn(prompt, "HeronSlate queue had 3 stuck items; cleared them.", session_id=session)
+    provider.sync_turn("Reply [SILENT] if HeronSlate is fine", "[SILENT]", session_id="chat-2")
+    stored = "\n".join(p.read_text(encoding="utf-8") for p in (base / "artifacts").glob("*.md"))
+    assert "3 stuck items" in stored
+    assert "Reply [SILENT] if HeronSlate is fine" in stored
+
+
 def test_ordinary_turn_mentioning_cron_is_stored_in_full(tmp_path):
     provider = MemKraftMemoryProvider()
     provider.initialize("chat-1", hermes_home=str(tmp_path))
