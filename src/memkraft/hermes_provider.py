@@ -374,9 +374,17 @@ def _cron_prompt_stub(text: str) -> str:
         title or "untitled", len(text), digest)
 
 
+# Live-note chunks open each turn with a "## Completed turn" heading and both
+# copies carry a "Recorded: **date**" line; neither is part of the turn itself.
+_TURN_WRAPPER_PREFIX = re.compile(
+    r"^[\s|#>*]*(?:completed turn[\s|]*)?(?:recorded:\s*\**\s*\d{4}-\d{2}-\d{2}\s*\**[\s|]*)?",
+    re.IGNORECASE)
+
+
 def _dedup_key(text: str) -> str:
     """Key that collapses the same turn stored as artifact + live-note chunk."""
-    body = _SPEAKER_PREFIX.sub("", text.replace("\\n", " "))
+    body = _TURN_WRAPPER_PREFIX.sub("", text.replace("\\n", " "))
+    body = _SPEAKER_PREFIX.sub("", body)
     body = re.sub(r"[\s|*#>`\"\\-]+", " ", body).strip().lower()
     return body[:80]
 
