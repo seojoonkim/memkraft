@@ -42,6 +42,18 @@ def test_distinct_hits_keep_relevance_order():
     assert _diversify_hits(hits) == hits
 
 
+def test_completed_turn_heading_and_recorded_prefix_collapse():
+    """A live-note chunk snippet starts with the '## Completed turn' heading; the
+    artifact snippet does not.  Both are the same turn and must collapse."""
+    body = "| User: 도움 될 것 같은 것들만 해 보자 | Assistant: 형, 세 가지 중 실제로 반영한 건 기억 안내 하나야"
+    hits = [
+        _hit("artifacts/a.md", "Recorded: **2026-11-20** " + body),
+        _hit("live-notes/hermes-session-x-000003.md", "## Completed turn | Recorded: **2026-11-20** " + body),
+        _hit("artifacts/b.md", "Recorded: **2026-11-21** | User: 다른 질문이야"),
+    ]
+    assert [h["file"] for h in _diversify_hits(hits)] == ["artifacts/a.md", "artifacts/b.md"]
+
+
 class _Store:
     base_dir = "."
 
