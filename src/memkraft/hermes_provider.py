@@ -356,6 +356,35 @@ def _is_cron_boilerplate(text: str) -> bool:
 _CRON_JOB_TITLE_RE = re.compile(r"(?m)^#\s*Cron Job:\s*(.{1,120}?)\s*$")
 
 
+# Standing rules the owner states mid-session ("앞으로 …해", "…하지 마",
+# "never …").  Hermes re-summarizes on every compaction, and each pass drops a
+# little more: on a 30-day replay of the five profiles, 12 of 17 such rules
+# reached the first summary after them but only 1 was still in the latest one
+# (median 105 later compactions).  The provider keeps them per session and
+# hands them back through on_pre_compress so each new summary re-quotes them.
+_STANDING_RULE_RE = re.compile(
+    r"(?:앞으로|항상|늘|절대|무조건|매번|기본\s*룰)[^?？\n]{0,80}?"
+    r"(?:해(?:줘|야\s*해|야지)?|하지\s*마|하지마|말아|넣어|기억해|지켜|세팅해|하도록\s*해|금지"
+    r"|되게\s*하자|하게\s*하자)\s*$"
+    r"|(?:하지\s*마|하지마|칠하지\s*마|쓰지\s*마|넣지\s*마|말하지\s*마)\s*$",
+    re.IGNORECASE,
+)
+_STANDING_RULE_MAX = 12
+_STANDING_RULE_BLOCK_CHARS = 2400
+
+
+def _standing_rule_clauses(text: str) -> List[str]:
+    """Owner sentences in ``text`` that read as a standing rule, not a question."""
+    out: List[str] = []
+    for part in re.split(r"[\n.!?。]+(?=\s|$)|\n", text or ""):
+        clause = part.strip().strip("()").strip().rstrip(".,!~)\u2026 ").strip()
+        if not 6 <= len(clause) <= 200 or clause.endswith(("까", "니", "냐")):
+            continue
+        if _STANDING_RULE_RE.search(clause) and clause not in out:
+            out.append(clause)
+    return out
+
+
 def _is_cron_job_prompt(text: str) -> bool:
     """True for the user side of a scheduled run (the preamble opens the prompt)."""
     return any(marker in text[:800].lower() for marker in _CRON_BOILERPLATE_MARKERS)
@@ -1182,7 +1211,78 @@ class MemKraftMemoryProvider(MemoryProvider):
     ) -> None:
         if reset or rewound:
             self.abort_open_turns()
+        if parent_session_id and not reset:
+            # A compression child continues the parent conversation.
+            rules = self._load_standing_rules()
+            if parent_session_id in rules and new_session_id not in rules:
+                rules[new_session_id] = list(rules[parent_session_id])
+                self._save_standing_rules(rules)
         self._session_id = new_session_id
+
+    _STANDING_RULE_SESSIONS = 200
+
+    def _standing_rules_path(self) -> Optional[Path]:
+        base = getattr(self._store, "base_dir", None) if self._store is not None else None
+        return Path(base) / ".memkraft" / "standing_rules.json" if base else None
+
+    def _load_standing_rules(self) -> Dict[str, List[str]]:
+        # Kept on disk: these sessions outlive gateway restarts.
+        path = self._standing_rules_path()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8")) if path and path.exists() else {}
+        except (OSError, ValueError):
+            data = {}
+        return {k: [str(c) for c in v] for k, v in data.items() if isinstance(v, list)} \
+            if isinstance(data, dict) else {}
+
+    def _save_standing_rules(self, rules: Dict[str, List[str]]) -> None:
+        path = self._standing_rules_path()
+        if path is None:
+            return
+        while len(rules) > self._STANDING_RULE_SESSIONS:
+            rules.pop(next(iter(rules)))
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(rules, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError:
+            pass
+
+    def on_pre_compress(self, messages: List[Dict[str, Any]]) -> str:
+        """Re-quote the owner's standing rules from this session for the summary."""
+        rules = self._load_standing_rules()
+        sid = self._session_id or "unknown"
+        kept = rules.pop(sid, [])
+        rules[sid] = kept  # most recently used session last
+        for msg in messages or []:
+            if not isinstance(msg, dict) or msg.get("role") != "user":
+                continue
+            content = msg.get("content")
+            if not isinstance(content, str) or len(content) > 4000:
+                continue
+            head = content.lstrip()
+            if head.startswith("[") or _is_cron_job_prompt(content):
+                continue
+            for clause in _standing_rule_clauses(content):
+                if clause in kept:
+                    kept.remove(clause)
+                kept.append(clause)
+        del kept[:-_STANDING_RULE_MAX]
+        if not kept:
+            rules.pop(sid, None)
+            return ""
+        self._save_standing_rules(rules)
+        lines = ["Owner standing rules stated earlier in this session "
+                 "(quote them verbatim under Constraints & Preferences):"]
+        used = len(lines[0])
+        for clause in reversed(kept):
+            line = "- \"{}\"".format(clause)
+            if used + len(line) + 1 > _STANDING_RULE_BLOCK_CHARS:
+                break
+            lines.insert(1, line)
+            used += len(line) + 1
+        return "\n".join(lines)
 
     def shutdown(self) -> None:
         """Close open turns and give queued timing writes a bounded drain."""
