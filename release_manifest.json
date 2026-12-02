@@ -268,7 +268,8 @@
         "eb9ac6ae265466e0f2988e1a10d90864893c50c8",
         "62ac3e311022f37be11f5b28c51d64a43ba7d3f7",
         "7d03ed359f6027b15c69131f1843a9872d3cda4e",
-        "058ffc00a69debed8753c4dd0b385e12cae8ef15"
+        "058ffc00a69debed8753c4dd0b385e12cae8ef15",
+        "c34429e87dd7f14ab46d21fc6f30848279cea3ce"
       ],
       "evaluation_refs": [
         {
@@ -409,6 +410,11 @@
           "kind": "pytest",
           "node": "all",
           "path": "tests/test_hermes_prefetch_stub_filter.py"
+        },
+        {
+          "kind": "pytest",
+          "node": "all",
+          "path": "tests/test_hermes_standing_rules.py"
         },
         {
           "kind": "pytest",
@@ -898,6 +904,7 @@
       "tests/test_hermes_prefetch_stub_filter.py",
       "tests/test_hermes_provider.py",
       "tests/test_hermes_single_turn_copy.py",
+      "tests/test_hermes_standing_rules.py",
       "tests/test_improvement_ledger.py",
       "tests/test_improvement_ledger_review_regressions.py",
       "tests/test_install_integrity.py",
