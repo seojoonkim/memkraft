@@ -270,7 +270,13 @@ _CRON_BOILERPLATE_MARKERS = (
 # cross-session memory-poisoning path. Treat such snippets like cron
 # boilerplate (last-resort only), and drop such lines from lesson guidance.
 _PROMPT_PREAMBLE_RE = re.compile(
-    r"(?:^|[\s|>`\"'(\[])(?:\[important:|out-of-band user message|you are (?:zeon|sion|mion|sano|raon)(?=\s*[,.(:]|\s*$))",
+    r"(?:^|[\s|>`\"'(\[])(?:\[important:|out-of-band user message|you are (?:zeon|sion|mion|sano|raon)(?=\s*[,.(:]|\s*$))"
+    # Harness-injected notes stored inside a user turn ("[System note: The
+    # previous turn was interrupted ... do NOT re-execute ...]", compaction
+    # handoffs, an earlier recall block).  Recalled later they read as a live
+    # system directive about a gateway restart that ended long ago.  Replaying
+    # 300 recent Zeon user turns, 16 recall blocks (5.3%) carried one.
+    r"|\[system note:|\[context compaction|<memory-context>",
     re.IGNORECASE,
 )
 # Questions that count, total or list across past sessions need every
