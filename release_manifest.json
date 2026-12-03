@@ -269,7 +269,8 @@
         "62ac3e311022f37be11f5b28c51d64a43ba7d3f7",
         "7d03ed359f6027b15c69131f1843a9872d3cda4e",
         "058ffc00a69debed8753c4dd0b385e12cae8ef15",
-        "4233c2cdbd13cea58a64d9da58e842b20c9fc1a5"
+        "4233c2cdbd13cea58a64d9da58e842b20c9fc1a5",
+        "b3bffc94f1680ed924c9c312565d27740152fead"
       ],
       "evaluation_refs": [
         {
@@ -410,6 +411,11 @@
           "kind": "pytest",
           "node": "all",
           "path": "tests/test_hermes_prefetch_stub_filter.py"
+        },
+        {
+          "kind": "pytest",
+          "node": "all",
+          "path": "tests/test_hermes_prefetch_system_note.py"
         },
         {
           "kind": "pytest",
@@ -902,6 +908,7 @@
       "tests/test_hermes_owner_tools.py",
       "tests/test_hermes_prefetch_prompt_preamble.py",
       "tests/test_hermes_prefetch_stub_filter.py",
+      "tests/test_hermes_prefetch_system_note.py",
       "tests/test_hermes_provider.py",
       "tests/test_hermes_single_turn_copy.py",
       "tests/test_hermes_standing_rules.py",
