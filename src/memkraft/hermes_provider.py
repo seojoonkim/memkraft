@@ -348,6 +348,36 @@ def _artifact_session_date(base: Path, rel: str) -> str:
     return "-".join(match.groups()) if match else ""
 
 
+# A recalled line that states a then-current status ("[진행 중]", "아직 안 불려",
+# "승인 대기", "pending") is true only as of the day it was written.  Agent
+# memory work keeps finding that stale state hurts more than no memory (TEPA
+# full-reversal test: append-only 0.21, no memory 0.31, retiring stale 0.95).
+# Replaying 76 live Zeon queries, recall returned week-old status lines with
+# no hint, e.g. a model "still not callable" eight days after the check.  Such
+# lines are tagged so the model re-checks instead of repeating them as fact.
+STALE_STATUS_DAYS = 7
+STALE_STATUS_TAG = "[status as of that date; re-check before relying on it]"
+_STATUS_LINE_RE = re.compile(
+    r"\[(?:진행\s*중|대기|보류|막힘|blocked|pending|in progress)\]"
+    r"|아직\s*안\s*(?:불려|돼|됐|되|열려|나왔|풀려|들어)"
+    r"|안\s*불려|못\s*써"
+    r"|(?:승인|확인|결정|답변|응답|재시작)\s*대기|대기\s*중|보류\s*중|막혀\s*있"
+    r"|\bpending\b|\bblocked\b|\bnot yet\b",
+    re.IGNORECASE,
+)
+
+
+def _stale_status(recorded: str, snippet: str, today: Optional[datetime] = None) -> bool:
+    """True when ``snippet`` states a status and was recorded over a week ago."""
+    if not recorded or not _STATUS_LINE_RE.search(snippet or ""):
+        return False
+    try:
+        age = ((today or datetime.now()).date() - datetime.strptime(recorded, "%Y-%m-%d").date()).days
+    except ValueError:
+        return False
+    return age > STALE_STATUS_DAYS
+
+
 def _recall_snippet(hit: Dict[str, Any]) -> str:
     return str(hit.get("snippet") or hit.get("match") or "")
 
@@ -825,6 +855,8 @@ class MemKraftMemoryProvider(MemoryProvider):
                     recorded = ""
                 recorded = recorded or _artifact_session_date(base, source)
                 label = "{} (recorded {})".format(source, recorded) if recorded else source
+                if _stale_status(recorded, snippet):
+                    label = "{} {}".format(label, STALE_STATUS_TAG)
                 entries.append((recorded, "- {}: {}".format(label, snippet)))
         # Relevance picks which notes are shown; the order shown is newest
         # first, so when a fact changed the current value is read before the
