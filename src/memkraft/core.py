@@ -50,6 +50,166 @@ log = logging.getLogger("memkraft.core")
 _ISO_DATE_PARSE_CACHE: dict = {}
 
 
+_bit_count = getattr(int, "bit_count", None)
+if _bit_count is None:  # Python 3.9 fallback
+    def _bit_count(value: int) -> int:
+        return bin(value).count("1")
+
+_DEDUP_MAX_BITSET_BITS = 16384
+
+
+def _find_duplicate_fact_pairs(
+    all_facts: List[Tuple[str, str, str]],
+    threshold: float = 0.85,
+) -> List[Dict[str, Any]]:
+    """Find similar fact pairs with exact ``SequenceMatcher.ratio() >= threshold``.
+
+    Applies lossless upper-bound pruning before calling ``SequenceMatcher.ratio()``:
+    1. Groups identical fact strings so exact duplicates skip ``SequenceMatcher``.
+    2. Sorts unique texts by length and stops the inner scan once the exact
+       ``real_quick_ratio()`` upper bound ``2 * l1 / (l1 + l2)`` drops below
+       ``threshold``.
+    3. Evaluates the exact ``quick_ratio()`` character-multiset upper bound via
+       unary bitsets (``_bit_count(m1 & m2) == sum(min(c1[ch], c2[ch]))``),
+       falling back to ``SequenceMatcher.quick_ratio()`` if shared character
+       multiplicity exceeds ``_DEDUP_MAX_BITSET_BITS``.
+    """
+    if len(all_facts) < 2:
+        return []
+
+    text_to_indices: Dict[str, List[int]] = {}
+    for idx, (_, fact, _) in enumerate(all_facts):
+        text_to_indices.setdefault(fact, []).append(idx)
+
+    hits: List[Tuple[int, int, float]] = []
+
+    # 1. Exact matches (similarity == 1.0): collapse repeated occurrences in
+    # the same file to at most one self-pair so boilerplate cannot explode O(k^2).
+    for idxs in text_to_indices.values():
+        if len(idxs) < 2:
+            continue
+        first_by_path: Dict[str, int] = {}
+        self_paired = set()
+        for idx in idxs:
+            p = all_facts[idx][2]
+            prev = first_by_path.get(p)
+            if prev is None:
+                first_by_path[p] = idx
+            elif p not in self_paired:
+                hits.append((prev, idx, 1.0))
+                self_paired.add(p)
+        rep_idxs = sorted(first_by_path.values())
+        for a_i, i in enumerate(rep_idxs):
+            for j in rep_idxs[a_i + 1:]:
+                hits.append((i, j, 1.0))
+
+    # 2. Distinct texts sorted by length so the inner loop stops at the exact
+    # real_quick_ratio() boundary: 2 * l1 / (l1 + l2) >= threshold.
+    unique_texts = sorted(text_to_indices.keys(), key=len)
+    u = len(unique_texts)
+    if u >= 2:
+        lens = [len(t) for t in unique_texts]
+        max_len_factor = (2.0 - threshold) / threshold
+
+        # Count document frequency of each (char, occurrence_index) token.
+        # Tokens appearing in only one unique text can never match in (m1 & m2).
+        tok_df: Dict[Tuple[str, int], int] = {}
+        per_text_tokens: List[List[Tuple[str, int]]] = []
+        for t in unique_texts:
+            counts: Dict[str, int] = {}
+            toks: List[Tuple[str, int]] = []
+            for ch in t:
+                c = counts.get(ch, 0)
+                counts[ch] = c + 1
+                tk = (ch, c)
+                toks.append(tk)
+                tok_df[tk] = tok_df.get(tk, 0) + 1
+            per_text_tokens.append(toks)
+
+        shared_bit: Dict[Tuple[str, int], int] = {}
+        for tk, df in tok_df.items():
+            if df >= 2:
+                shared_bit[tk] = 1 << len(shared_bit)
+
+        use_bitset = len(shared_bit) <= _DEDUP_MAX_BITSET_BITS
+        char_masks: List[int] = []
+        if use_bitset:
+            for toks in per_text_tokens:
+                mask = 0
+                for tk in toks:
+                    bit = shared_bit.get(tk)
+                    if bit is not None:
+                        mask |= bit
+                char_masks.append(mask)
+
+        per_text_tokens.clear()
+        tok_df.clear()
+        shared_bit.clear()
+
+        bit_count = _bit_count
+        ratio_cache: Dict[Tuple[str, str], float] = {}
+        fallback_matcher = None if use_bitset else SequenceMatcher(None, "", "")
+
+        for p1 in range(u):
+            l1 = lens[p1]
+            if l1 == 0:
+                continue
+            max_l2 = l1 * max_len_factor + 1e-9
+            t1 = unique_texts[p1]
+            if use_bitset:
+                m1 = char_masks[p1]
+            else:
+                fallback_matcher.set_seq2(t1)
+
+            for p2 in range(p1 + 1, u):
+                l2 = lens[p2]
+                if l2 > max_l2:
+                    break
+                total_len = l1 + l2
+                if (2.0 * l1) / total_len < threshold:
+                    break
+                t2 = unique_texts[p2]
+                if use_bitset:
+                    if (2.0 * bit_count(m1 & char_masks[p2])) / total_len < threshold:
+                        continue
+                else:
+                    fallback_matcher.set_seq1(t2)
+                    if fallback_matcher.quick_ratio() < threshold:
+                        continue
+
+                for i in text_to_indices[t1]:
+                    for j in text_to_indices[t2]:
+                        a, b = (i, j) if i < j else (j, i)
+                        fa, fb = all_facts[a][1], all_facts[b][1]
+                        cache_key = (fa, fb)
+                        sim = ratio_cache.get(cache_key)
+                        if sim is None:
+                            sim = SequenceMatcher(None, fa, fb).ratio()
+                            ratio_cache[cache_key] = sim
+                        if sim >= threshold:
+                            hits.append((a, b, sim))
+
+    # Restore exact original (i, j) emission order and pair_key deduplication.
+    hits.sort(key=lambda item: (item[0], item[1]))
+    duplicates: List[Dict[str, Any]] = []
+    seen = set()
+    for i, j, similarity in hits:
+        _, fact1, path1 = all_facts[i]
+        _, fact2, path2 = all_facts[j]
+        pair_key = (min(path1, path2), max(path1, path2), min(fact1, fact2))
+        if pair_key in seen:
+            continue
+        duplicates.append({
+            "fact1": fact1[:60],
+            "path1": path1,
+            "fact2": fact2[:60],
+            "path2": path2,
+            "similarity": round(similarity, 2),
+        })
+        seen.add(pair_key)
+    return duplicates
+
+
 def _iso_date_to_datetime(date_str: str):
     """Parse an ISO ``YYYY-MM-DD`` string into a ``datetime``, memoised.
 
@@ -2419,20 +2579,8 @@ class MemKraft:
                     if clean.startswith("- "):
                         all_facts.append((md.stem, clean, str(md.relative_to(self.base_dir))))
 
-        # Find similar pairs
-        duplicates = []
-        seen = set()
-        for i, (entity1, fact1, path1) in enumerate(all_facts):
-            for j, (entity2, fact2, path2) in enumerate(all_facts):
-                if i >= j:
-                    continue
-                pair_key = (min(path1, path2), max(path1, path2), min(fact1, fact2))
-                if pair_key in seen:
-                    continue
-                similarity = SequenceMatcher(None, fact1, fact2).ratio()
-                if similarity >= 0.85:
-                    duplicates.append({"fact1": fact1[:60], "path1": path1, "fact2": fact2[:60], "path2": path2, "similarity": round(similarity, 2)})
-                    seen.add(pair_key)
+        # Find similar pairs using lossless length and character-multiset pruning
+        duplicates = _find_duplicate_fact_pairs(all_facts, threshold=0.85)
 
         if duplicates:
             action = "would merge" if dry_run else "detected"
