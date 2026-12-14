@@ -104,7 +104,8 @@
         "a0fd7b630e1bcc902bb75e526e6ab3b58b18e1f5",
         "ac44aba2799c0c404d7c3b1d76044cd6aadcc03b",
         "3bf58572ecf80c97102cd17230f26125378914fa",
-        "8c38e3c63ab2eab04f716584fa5f5c2adb8b677f"
+        "8c38e3c63ab2eab04f716584fa5f5c2adb8b677f",
+        "ed84cf3677e623674a998222fb2871719750a1ae"
       ],
       "evaluation_refs": [
         {
@@ -131,6 +132,11 @@
           "kind": "pytest",
           "node": "all",
           "path": "tests/test_gold_retrieval_bench.py"
+        },
+        {
+          "kind": "pytest",
+          "node": "all",
+          "path": "tests/test_dedup_performance.py"
         }
       ],
       "id": "feature.self-evolving-substrate-4.0.0",
@@ -886,6 +892,7 @@
       "tests/test_curated_lesson_source.py",
       "tests/test_curated_lessons.py",
       "tests/test_decision_recheck.py",
+      "tests/test_dedup_performance.py",
       "tests/test_delay_ledger.py",
       "tests/test_delay_ledger_append_cache.py",
       "tests/test_delay_ledger_performance.py",
