@@ -431,6 +431,11 @@
         {
           "kind": "pytest",
           "node": "all",
+          "path": "tests/test_hermes_standing_rules_edges.py"
+        },
+        {
+          "kind": "pytest",
+          "node": "all",
           "path": "tests/test_chat_derived_template_entity.py"
         },
         {
@@ -919,6 +924,7 @@
       "tests/test_hermes_provider.py",
       "tests/test_hermes_single_turn_copy.py",
       "tests/test_hermes_standing_rules.py",
+      "tests/test_hermes_standing_rules_edges.py",
       "tests/test_improvement_ledger.py",
       "tests/test_improvement_ledger_review_regressions.py",
       "tests/test_install_integrity.py",
