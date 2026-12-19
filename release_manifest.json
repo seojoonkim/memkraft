@@ -104,7 +104,8 @@
         "a0fd7b630e1bcc902bb75e526e6ab3b58b18e1f5",
         "ac44aba2799c0c404d7c3b1d76044cd6aadcc03b",
         "3bf58572ecf80c97102cd17230f26125378914fa",
-        "8c38e3c63ab2eab04f716584fa5f5c2adb8b677f"
+        "8c38e3c63ab2eab04f716584fa5f5c2adb8b677f",
+        "bf6e1dd4858c8ce3c6e01ee7b94aeab3a1b51cbe"
       ],
       "evaluation_refs": [
         {
@@ -432,6 +433,11 @@
           "kind": "pytest",
           "node": "all",
           "path": "tests/test_hermes_standing_rules_edges.py"
+        },
+        {
+          "kind": "pytest",
+          "node": "all",
+          "path": "tests/test_search_facts_current_only.py"
         },
         {
           "kind": "pytest",
@@ -959,6 +965,7 @@
       "tests/test_release_lineage.py",
       "tests/test_run_assessment.py",
       "tests/test_search_cache.py",
+      "tests/test_search_facts_current_only.py",
       "tests/test_search_topk_prune.py",
       "tests/test_self_evolving.py",
       "tests/test_setup.py",

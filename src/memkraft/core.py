@@ -1235,6 +1235,7 @@ class MemKraft:
         _idx = get_corpus_index(
             self._search_md_files,
             self._search_tokens,
+            read_text_fn=self._index_read_text,
             trust_write_hooks=True,  # v2.8.1: skip stat-scan between writes
             stat_snapshot_fn=self._search_stat_snapshot,
             persist_path=self._corpus_token_cache_path(),
@@ -1473,6 +1474,11 @@ class MemKraft:
                 content = self._safe_read(md)
             except OSError:
                 continue
+            if md.parent == self.base_dir / "facts":
+                # Bitemporal fact files keep retired values as history
+                # (``valid:[from..to]``).  Rank and quote only the values
+                # that are still true so recall never surfaces a stale one.
+                content = _strip_retired_fact_lines(content)
             content_lower = content.lower()
             rel_path = md.relative_to(self.base_dir)
             filename_lower = md.stem.lower().replace("-", " ")
@@ -1681,10 +1687,13 @@ class MemKraft:
         for result in visible_results:
             if not result.pop("_deferred_token_snippet", False):
                 continue
+            _snip_path = self.base_dir / result["file"]
             try:
-                content = self._safe_read(self.base_dir / result["file"])
+                content = self._safe_read(_snip_path)
             except OSError:
                 continue
+            if _snip_path.parent == self.base_dir / "facts":
+                content = _strip_retired_fact_lines(content)
             result["snippet"] = self._best_token_snippet(
                 query_tokens,
                 content.lower().split("\n"),
@@ -3856,7 +3865,7 @@ class MemKraft:
         return _lh.extract_section(content, section_name)
 
     def _corpus_dirs(self):
-        return [self.entities_dir, self.live_notes_dir, self.decisions_dir, self.originals_dir, self.inbox_dir, self.tasks_dir, self.meetings_dir, self.debug_dir, self.base_dir / "artifacts"]
+        return [self.entities_dir, self.live_notes_dir, self.decisions_dir, self.originals_dir, self.inbox_dir, self.tasks_dir, self.meetings_dir, self.debug_dir, self.base_dir / "artifacts", self.base_dir / "facts"]
 
     def _all_md_files(self):
         return _lh.all_md_files(self._corpus_dirs(), self.base_dir)
@@ -3876,6 +3885,15 @@ class MemKraft:
         if skip is None:
             return files
         return (md for md in files if not skip(str(md)))
+
+    def _index_read_text(self, path: Path) -> str:
+        """Index reader: plain ``read_text`` (OSError propagates → skip),
+        except fact files, whose retired ``valid:[..to]`` lines are dropped
+        so only still-true values earn ranking tokens."""
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if path.parent == self.base_dir / "facts":
+            text = _strip_retired_fact_lines(text)
+        return text
 
     def _search_stat_snapshot(self):
         skip = getattr(self, "search_exclude", None)
@@ -4421,3 +4439,19 @@ class MemKraft:
                     print(f"     {t['summary'][:80]}")
 
         return timeline
+
+
+_RETIRED_FACT_RE = re.compile(r"<!--\s*valid:\[[^\]\)]*\.\.([^\]\)]+)\]")
+
+
+def _strip_retired_fact_lines(content: str, today: "str | None" = None) -> str:
+    """Drop fact lines whose validity window has closed (on or before today)."""
+    import datetime as _dt
+    today = today or _dt.date.today().isoformat()
+    kept = []
+    for line in content.split("\n"):
+        m = _RETIRED_FACT_RE.search(line)
+        if m and m.group(1).strip()[:10] <= today:
+            continue
+        kept.append(line)
+    return "\n".join(kept)
