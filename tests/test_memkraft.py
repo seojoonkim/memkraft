@@ -332,6 +332,31 @@ class TestBrief:
         assert "💾 Saved" in captured.err
 
 
+# ── Health check ─────────────────────────────────────────
+class TestHealthCheck:
+    def test_tracked_notes_do_not_duplicate_template_facts(self, mk):
+        for name in ("Alpha", "Beta"):
+            mk.track(name, entity_type="concept", source="shared source")
+
+        checks = mk.health_check()["assertions"]
+        duplicates = next(c for c in checks if c["name"] == "no_duplicate_facts")
+        assert duplicates["passed"], duplicates["failures"]
+
+    def test_duplicate_user_facts_still_reported(self, mk):
+        for name in ("Alpha", "Beta"):
+            note = mk.track(name, entity_type="concept", source=name)
+            with note.open("a", encoding="utf-8") as f:
+                f.write(f"- **2026-04-23** | Tracking started in Paris [Source: {name}]\n")
+                f.write("- **Type:** shared experimental result\n")
+
+        checks = mk.health_check()["assertions"]
+        duplicates = next(c for c in checks if c["name"] == "no_duplicate_facts")
+        assert not duplicates["passed"]
+        assert len(duplicates["failures"]) == 2
+        assert any("Tracking started in Paris" in msg for msg in duplicates["failures"])
+        assert any("shared experimental result" in msg for msg in duplicates["failures"])
+
+
 # ── Dream ────────────────────────────────────────────────
 class TestDream:
     def test_dream_dry_run(self, mk):
