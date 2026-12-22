@@ -105,7 +105,8 @@
         "ac44aba2799c0c404d7c3b1d76044cd6aadcc03b",
         "3bf58572ecf80c97102cd17230f26125378914fa",
         "8c38e3c63ab2eab04f716584fa5f5c2adb8b677f",
-        "cbb63c82887b55a1e172d49d1022ca3f84e5e2c8"
+        "cbb63c82887b55a1e172d49d1022ca3f84e5e2c8",
+        "f4d67b775b8075ea816b243248dbd54b6f1b9204"
       ],
       "evaluation_refs": [
         {
@@ -433,6 +434,11 @@
           "kind": "pytest",
           "node": "all",
           "path": "tests/test_hermes_standing_rules_edges.py"
+        },
+        {
+          "kind": "pytest",
+          "node": "all",
+          "path": "tests/test_recall_near_copy.py"
         },
         {
           "kind": "pytest",
@@ -958,6 +964,7 @@
       "tests/test_reasoning_bank_injection.py",
       "tests/test_recall_abstain_cron_prompt.py",
       "tests/test_recall_diversity.py",
+      "tests/test_recall_near_copy.py",
       "tests/test_recall_forget.py",
       "tests/test_recall_host_notes.py",
       "tests/test_recall_hot_path.py",
