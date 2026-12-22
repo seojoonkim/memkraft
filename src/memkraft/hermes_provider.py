@@ -19,7 +19,7 @@ import time
 from contextlib import contextmanager, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from agent.memory_provider import MemoryProvider
 
@@ -454,6 +454,37 @@ def _dedup_key(text: str) -> str:
     return body[:80]
 
 
+# Near-copy folding.  A Telegram reply re-stores the quoted message
+# ("User: [Replying to: \"...\"]"), so one answer often fills two recall slots
+# with different 80-char prefixes.  On 76 real Zeon queries, 13 of 376 top-5
+# slots were such copies.  Two snippets fold only when nearly all words of the
+# shorter one appear in the other and their numbers match exactly, so
+# "A is 5" and "A is 6" both stay.
+_NEAR_DUP_MIN_TOKENS = 8
+_NEAR_DUP_OVERLAP = 0.8
+_NEAR_DUP_WORD_RE = re.compile(r"[0-9a-z가-힣]+")
+_NEAR_DUP_NOISE = re.compile(r"\[?replying to:?|recorded:|completed turn|\buser:|\bassistant:", re.IGNORECASE)
+
+
+def _near_dup_tokens(text: str) -> Optional[Tuple[frozenset, frozenset]]:
+    words = _NEAR_DUP_WORD_RE.findall(_NEAR_DUP_NOISE.sub(" ", text.replace("\\n", " ")).lower())
+    words = [w for w in words if len(w) > 1 or w.isdigit()]
+    if len(set(words)) < _NEAR_DUP_MIN_TOKENS:
+        return None
+    numbers = frozenset(w for w in words if any(ch.isdigit() for ch in w))
+    return frozenset(words), numbers
+
+
+def _is_near_copy(a: Tuple[frozenset, frozenset], b: Tuple[frozenset, frozenset]) -> bool:
+    words_a, nums_a = a
+    words_b, nums_b = b
+    small, large = (words_a, words_b) if len(words_a) <= len(words_b) else (words_b, words_a)
+    if len(small & large) / len(small) < _NEAR_DUP_OVERLAP:
+        return False
+    small_nums, large_nums = (nums_a, nums_b) if small is words_a else (nums_b, nums_a)
+    return small_nums <= large_nums
+
+
 _TURN_ROLE_RE = re.compile(r"(?m)^(User|Assistant):")
 
 
@@ -534,6 +565,7 @@ def _diversify_hits(hits: List[Dict[str, Any]], keep_boilerplate: bool = False) 
     Order (relevance) is preserved; the first copy wins.
     """
     seen = set()
+    kept_tokens: List[Tuple[frozenset, frozenset]] = []
     kept: List[Dict[str, Any]] = []
     boilerplate: List[Dict[str, Any]] = []
     for hit in hits or []:
@@ -543,6 +575,11 @@ def _diversify_hits(hits: List[Dict[str, Any]], keep_boilerplate: bool = False) 
             continue
         if key:
             seen.add(key)
+        tokens = _near_dup_tokens(text)
+        if tokens is not None:
+            if any(_is_near_copy(tokens, earlier) for earlier in kept_tokens):
+                continue
+            kept_tokens.append(tokens)
         if hit.get("_cron_prompt") or _is_cron_boilerplate(text):
             boilerplate.append(hit)
             continue
