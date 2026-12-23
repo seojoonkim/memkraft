@@ -273,7 +273,8 @@
         "4233c2cdbd13cea58a64d9da58e842b20c9fc1a5",
         "b2b6b65fe84bfb65a90af7b9768b2512cbf69583",
         "9b0d04f9c6b559af3981aa1e50f84a9dbe47ccf7",
-        "762dbe3506e14ba51545bb0c57ea18ea6a037ec1"
+        "762dbe3506e14ba51545bb0c57ea18ea6a037ec1",
+        "b98bf8636f982855c1c78b3b68b3cbc951d24981"
       ],
       "evaluation_refs": [
         {
@@ -305,6 +306,11 @@
           "kind": "pytest",
           "node": "all",
           "path": "tests/test_recall_near_copy.py"
+        },
+        {
+          "kind": "pytest",
+          "node": "all",
+          "path": "tests/test_ko_bridge.py"
         }
       ],
       "id": "feature.hermes-agent-auto-bundle-4.1.0",
@@ -330,7 +336,8 @@
       "source_paths": [
         "src/memkraft/_exact_search.py",
         "src/memkraft/development_experience.py",
-        "src/memkraft/hermes_provider.py"
+        "src/memkraft/hermes_provider.py",
+        "src/memkraft/ko_bridge.py"
       ],
       "state": "verified"
     },
@@ -991,7 +998,8 @@
       "tests/test_version_integrity.py",
       "tests/test_wikiskill.py",
       "tests/test_write_gate.py",
-      "tools/pin_golden_usage_id.py"
+      "tools/pin_golden_usage_id.py",
+      "tests/test_ko_bridge.py"
     ],
     "remote": "origin",
     "removed_paths": [],
