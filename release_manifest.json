@@ -305,6 +305,11 @@
           "kind": "pytest",
           "node": "all",
           "path": "tests/test_recall_near_copy.py"
+        },
+        {
+          "kind": "pytest",
+          "node": "all",
+          "path": "tests/test_ko_bridge.py"
         }
       ],
       "id": "feature.hermes-agent-auto-bundle-4.1.0",
@@ -330,7 +335,8 @@
       "source_paths": [
         "src/memkraft/_exact_search.py",
         "src/memkraft/development_experience.py",
-        "src/memkraft/hermes_provider.py"
+        "src/memkraft/hermes_provider.py",
+        "src/memkraft/ko_bridge.py"
       ],
       "state": "verified"
     },
@@ -991,7 +997,8 @@
       "tests/test_version_integrity.py",
       "tests/test_wikiskill.py",
       "tests/test_write_gate.py",
-      "tools/pin_golden_usage_id.py"
+      "tools/pin_golden_usage_id.py",
+      "tests/test_ko_bridge.py"
     ],
     "remote": "origin",
     "removed_paths": [],

@@ -945,8 +945,12 @@ class MemKraftMemoryProvider(MemoryProvider):
         seen_total = -1
         base = Path(getattr(self._store, "base_dir", "") or ".")
         table = self._forgotten_table(base)
+        # Korean questions share no tokens with English-written notes; append
+        # English equivalents so those notes can match (no-op without Hangul).
+        from .ko_bridge import bridge
+        search_query = bridge(query)
         for window in self._RECALL_WINDOWS:
-            raw = _demote_cron_prompt_hits(base, self._store.search(query, top_k=window))
+            raw = _demote_cron_prompt_hits(base, self._store.search(search_query, top_k=window))
             filtered = self._drop_forgotten(
                 _diversify_hits(self._filter_stub_hits(raw, keep_demoted=False)), table, want)
             if len(filtered) >= want or len(raw) < window or len(raw) == seen_total:
