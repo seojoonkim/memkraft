@@ -296,6 +296,15 @@ RECALL_WANT = 5
 AGGREGATE_RECALL_WANT = 10
 
 
+_DELIVERED_MAX_PREFETCH_S = 6.0
+
+
+def _recall_key(hit: Dict[str, Any]) -> tuple:
+    """Identity of a recalled note: its file plus the quoted text."""
+    snippet = str(hit.get("snippet") or hit.get("match") or "").strip()
+    return (str(hit.get("file") or "memory"), snippet)
+
+
 def _recall_width(query: str) -> int:
     """Notes to recall for ``query``: wider for count/total/list questions."""
     return AGGREGATE_RECALL_WANT if _AGGREGATE_QUERY.search(query or "") else RECALL_WANT
@@ -596,6 +605,8 @@ class MemKraftMemoryProvider(MemoryProvider):
         self._store: Optional[MemKraft] = None
         self._chunks_without_artifact: set = set()
         self._session_id = ""
+        # session id -> recall notes already sent in the live context.
+        self._delivered_recall: Dict[str, set] = {}
         self._installation_report: Optional[Dict[str, object]] = None
         self._timing_turns: Dict[int, Dict[str, Any]] = {}
         # Each delay-ledger write re-reads and folds the whole ledger (0.5 s at
@@ -868,8 +879,23 @@ class MemKraftMemoryProvider(MemoryProvider):
     def prefetch(self, query: str, *, session_id: str = "") -> str:
         if self._store is None or not query.strip():
             return ""
+        started = time.monotonic()
+        sid = session_id or self._session_id
+        if sid not in self._delivered_recall and len(self._delivered_recall) >= 64:
+            # Long-lived gateways serve many chats; keep the newest sessions.
+            self._delivered_recall.pop(next(iter(self._delivered_recall)))
+        delivered = self._delivered_recall.setdefault(sid, set())
+        width = _recall_width(query)
         with redirect_stdout(io.StringIO()):
-            results = self._recall_hits(query, want=_recall_width(query))
+            # A note recalled on an earlier turn of this conversation is still
+            # in the live context (Hermes replays each turn's sent bytes), so
+            # sending it again only spends tokens and takes a slot a new note
+            # could use.  Replaying 14 days of live turns, 9-12% of Zeon/Sion/
+            # Raon recall lines repeated a line already sent since the last
+            # compaction.  Ask for extra hits to backfill the skipped ones.
+            results = self._recall_hits(query, want=width + min(len(delivered), width))
+            fresh = [hit for hit in results if _recall_key(hit) not in delivered]
+            results = fresh[:width]
             reasoning = (
                 self._store.development_inject_for_task(query, style="full", min_score=_lesson_min_score())
                 if _development_experience_enabled()
@@ -881,6 +907,7 @@ class MemKraftMemoryProvider(MemoryProvider):
             lines.append(RECALL_DATA_NOTE)
         base = Path(getattr(self._store, "base_dir", "") or ".")
         entries: List[tuple] = []
+        shown: set = set()
         for result in results:
             snippet = str(result.get("snippet") or result.get("match") or "").strip()
             source = str(result.get("file") or "memory")
@@ -895,6 +922,7 @@ class MemKraftMemoryProvider(MemoryProvider):
                 if _stale_status(recorded, snippet):
                     label = "{} {}".format(label, STALE_STATUS_TAG)
                 entries.append((recorded, "- {}: {}".format(label, snippet)))
+                shown.add(_recall_key(result))
         # Relevance picks which notes are shown; the order shown is newest
         # first, so when a fact changed the current value is read before the
         # old one.  Replaying 36 live Zeon queries, 27 of 35 recall blocks put
@@ -903,6 +931,10 @@ class MemKraftMemoryProvider(MemoryProvider):
         entries.sort(key=lambda entry: entry[0] or "", reverse=True)
         lines.extend(line for _, line in entries)
         recall = "\n".join(lines) if len(lines) > 2 else ""
+        # Hermes drops a prefetch that outlives its wait (8 s); only notes
+        # that were plausibly delivered count as already in context.
+        if time.monotonic() - started < _DELIVERED_MAX_PREFETCH_S:
+            delivered.update(shown)
         if reasoning:
             reasoning = "\n".join(
                 line for line in reasoning.splitlines()
@@ -1290,6 +1322,9 @@ class MemKraftMemoryProvider(MemoryProvider):
     ) -> None:
         if reset or rewound:
             self.abort_open_turns()
+        # Compression (rotating or in-place), /new, /resume and rewinds all
+        # change what is still in the live context; recall starts over.
+        self._delivered_recall.clear()
         if parent_session_id and not reset:
             # A compression child continues the parent conversation.
             rules = self._load_standing_rules()

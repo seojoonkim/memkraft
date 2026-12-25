@@ -563,3 +563,35 @@ def test_ordinary_question_keeps_five_note_budget(tmp_path):
     assert _recall_width("What did I say about the camping trip?") == 5
     assert _recall_width("캠핑 몇 번 갔었지?") == 10
     assert _recall_width("") == 5
+
+
+def test_recall_skips_notes_already_sent_earlier_in_the_session(tmp_path):
+    """A note sent on an earlier turn is still in context; send a fresh one instead."""
+    provider = MemKraftMemoryProvider()
+    provider.initialize("chat", hermes_home=str(tmp_path))
+    for n in range(8):
+        provider.sync_turn("QuillHeron rollout note {} is region-{}.".format(n, n), "Noted.",
+                           session_id="note-{}".format(n))
+
+    first = provider.prefetch("QuillHeron rollout note", session_id="chat")
+    second = provider.prefetch("QuillHeron rollout note", session_id="chat")
+
+    first_lines = {l for l in first.splitlines() if l.startswith("- ")}
+    second_lines = {l for l in second.splitlines() if l.startswith("- ")}
+    assert first_lines and second_lines
+    assert not first_lines & second_lines
+
+
+def test_recall_repeats_a_note_after_compression_or_in_another_chat(tmp_path):
+    provider = MemKraftMemoryProvider()
+    provider.initialize("chat", hermes_home=str(tmp_path))
+    provider.sync_turn("Deploy target for OrchidWren is staging-ap.", "Noted.", session_id="old")
+
+    first = provider.prefetch("OrchidWren deploy target", session_id="chat")
+    other_chat = provider.prefetch("OrchidWren deploy target", session_id="other")
+    provider.on_session_switch("chat-2", parent_session_id="chat", reason="compression")
+    after_compress = provider.prefetch("OrchidWren deploy target", session_id="chat-2")
+
+    assert "staging-ap" in first
+    assert "staging-ap" in other_chat
+    assert "staging-ap" in after_compress
