@@ -2002,14 +2002,31 @@ class MemKraft:
         # 3. No duplicate facts
         assertion_3 = {"name": "no_duplicate_facts", "description": "No duplicate facts", "passed": True, "failures": []}
         all_facts_set: Dict[str, str] = {}  # fact_text -> file
+        # Only ignore track()'s scaffolding in the sections that generate it.
+        config_fields = ("- **Type:**", "- **Started:**", "- **Last Update:**",
+                         "- **Update Count:**", "- **Source:**")
+        placeholders = {
+            "## Recent Activity": "- Tracking started",
+            "## Open Threads": "- [ ] Initial setup — enrichment needed",
+            "## Timeline (Full Record)": "- Live note created",
+        }
         for md in self._all_md_files():
             content = self._safe_read(md)
             rel = str(md.relative_to(self.base_dir))
+            live_note = md.parent == self.live_notes_dir
+            section = ""
             for line in content.split("\n"):
                 stripped = line.strip()
+                if stripped.startswith("#"):
+                    section = stripped
                 if stripped.startswith("- ") and len(stripped) > 15:
                     clean = _SOURCE_TAG_RE.sub('', stripped).strip()
                     clean = _DATE_BULLET_RE.sub('- ', clean)
+                    if live_note:
+                        if section == "## Tracking Config" and stripped.startswith(config_fields):
+                            continue
+                        if clean == placeholders.get(section):
+                            continue
                     clean_lower = clean.lower()
                     if clean_lower in all_facts_set and all_facts_set[clean_lower] != rel:
                         assertion_3["passed"] = False
