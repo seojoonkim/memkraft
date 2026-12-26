@@ -666,7 +666,8 @@
         "dd721fca4cbc2ed4c903dcf9506151074147cf8e",
         "a59f8cd2ac77a1ed0b84a13fe0c58fe57b738ae7",
         "922c8b20d35544393012b1a174fa5a1621b27089",
-        "da06678529307840272d43abfeffd372a5895064"
+        "da06678529307840272d43abfeffd372a5895064",
+        "681909f0fcf79df53d566db1cbc4c04e0a8fb8f5"
       ],
       "evaluation_refs": [
         {
@@ -698,6 +699,16 @@
           "kind": "pytest",
           "node": "all",
           "path": "tests/test_curated_lesson_source.py"
+        },
+        {
+          "kind": "pytest",
+          "node": "all",
+          "path": "tests/test_curated_filler_trigger.py"
+        },
+        {
+          "kind": "pytest",
+          "node": "all",
+          "path": "tests/test_curated_long_query.py"
         }
       ],
       "id": "feature.curated-lessons-4.3.0",
@@ -910,9 +921,11 @@
       "tests/test_correction_outcomes.py",
       "tests/test_correction_policy.py",
       "tests/test_correction_projection.py",
+      "tests/test_curated_filler_trigger.py",
       "tests/test_curated_generic_trigger.py",
       "tests/test_curated_lesson_source.py",
       "tests/test_curated_lessons.py",
+      "tests/test_curated_long_query.py",
       "tests/test_decision_recheck.py",
       "tests/test_delay_ledger.py",
       "tests/test_delay_ledger_append_cache.py",
