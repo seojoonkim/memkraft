@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## [4.5.1] — 2026-12-27
+
+Patch release. Ships to PyPI everything merged to `main` after the `v4.5.0` tag (2026-10-24). No migration; storage formats are unchanged. Several items below were already described under 4.5.0 in this changelog but were merged after that tag, so the 4.5.0 package on PyPI does not contain them.
+
+- Hermes recall skips notes already sent earlier in the same conversation (#173), and forgetting one fact no longer hides the rest of its turn (#175).
+- Hermes recall bridges Korean questions to English-written notes (#171), folds near-copies out of the top-5 slots (#169), collapses `## Completed turn` duplicate copies (#156) and ranks each turn once instead of both stored copies.
+- Search indexes `facts/` and hides retired fact values (#166); long queries use top-k upper-bound pruning (#150); one corpus index is kept per corpus key (#137).
+- Hermes provider: week-old status lines are tagged for re-check (#162), recalled harness system notes are demoted (#160), owner standing rules survive repeated compaction (#158), `[SILENT]`-only scheduled runs are not stored (#154), count/total questions recall 10 notes (#152), new `memory_exact_search` tool for literal lookups.
+- Lessons: host notes and one generic shared word no longer match unrelated lessons (#147), auto "avoid read_file" lessons are not injected (#139), one-off auto-captured failure lessons are quarantined and contradicted ones dropped; curated lessons keep a source pointer.
+- Owner sayings: weakly matching and `oneoff` sayings stay out of auto-injected prefetch; auto-injected sayings are scoped to the active profile (#107).
+- Cron jobs: another job's prompt text stays out of recall while its outcome stays recallable; a job's prompt is stored as a one-line stub (#127).
+- Forgotten values stay out of recall (`forget_text`); paraphrases are no longer logged as fact conflicts; stored turns are date-stamped.
+- Decisions carry an expected result and a recheck date.
+- CLI keeps emoji output and task commands from crashing non-UTF-8 terminals (#109); MCP `remember` reports whether it created a live note (#17).
+
 ## [4.5.0] — 2026-10-24
 
 - Hermes prefetch now skips owner sayings scoring below 0.07 (`MEMKRAFT_HERMES_SAYING_MIN_SCORE`, `0` restores the old behaviour). A saying sharing one common word with a long message used to be injected anyway: 95% of 3,140 real owner turns carried one. On 30 real owner messages hand-labelled with the sayings that actually applied, the share of relevant injected sayings rose from 24% (13/55) to 33% (13/40) with no relevant saying lost (recall 0.42 → 0.42), and turns carrying a saying fell to 77%. `saying_search(..., min_score=)` is new; its default stays 0.0, so `owner_saying_search` still returns every overlap. IDF-weighted scoring was tried on the same set and rejected: every cut that raised precision also lost a relevant saying, and choosing its cut on half of the set and measuring on the other half met the target in 0 of 40 splits, against 30 of 40 for the plain cut.
