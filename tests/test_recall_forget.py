@@ -76,3 +76,54 @@ def test_short_values_are_rejected_so_recall_is_not_blanked(tmp_path, monkeypatc
     with pytest.raises(ValueError):
         provider._store.forget_text("yes")
     assert recall_suppress.digests_for("42") == []
+
+
+MIXED = ("User: my home address is {}. my favourite tea is jasmine green tea. "
+         "my dog is named Bori.\nAssistant: noted.").format(ADDRESS)
+
+
+def _mixed_provider(tmp_path: Path, monkeypatch) -> MemKraftMemoryProvider:
+    monkeypatch.setenv("MEMKRAFT_INSTALL_CHECK", "off")
+    monkeypatch.setenv("MEMKRAFT_DIR", str(tmp_path / "mk"))
+    monkeypatch.setenv("MEMKRAFT_OWNER_DIR", str(tmp_path / "owner"))
+    provider = MemKraftMemoryProvider()
+    provider.initialize("s1", hermes_home=str(tmp_path))
+    provider._persist_completed_turn("s1", MIXED)
+    return provider
+
+
+def test_forget_one_fact_keeps_unrelated_facts_from_the_same_turn(tmp_path, monkeypatch):
+    # AgentForgetBench: deletion at "whole message" granularity erases valid
+    # sibling facts.  Forgetting the address must not take the tea or dog.
+    provider = _mixed_provider(tmp_path, monkeypatch)
+    # Fresh session per query: within one session a note already sent is not
+    # resent, which would mask what recall can still return.
+    ask = iter(range(100))
+
+    def recall(query: str) -> str:
+        return provider.prefetch(query, session_id="q{}".format(next(ask)))
+
+    assert "jasmine" in recall("favourite tea") and "Banpo" in recall("home address")
+    provider._store.forget_text(ADDRESS, dry_run=False)
+
+    for query in ("home address", "favourite tea", "dog name", "Seocho"):
+        assert "Banpo" not in recall(query)
+    assert "jasmine" in recall("favourite tea")
+    assert "Bori" in recall("dog name")
+
+
+def test_redact_drops_only_overlapping_segments():
+    from memkraft import recall_suppress
+
+    table = {}
+    for length, digest in recall_suppress.digests_for(ADDRESS):
+        table.setdefault(length, set()).add(digest)
+    text = "a home at 42  BANPO-daero, Seocho-gu, Seoul. tea is jasmine | dog is Bori"
+    out = recall_suppress.redact(text, table)
+    assert "banpo" not in out.lower() and "jasmine" in out and "Bori" in out
+    # A snippet that is only the forgotten value leaves nothing.
+    assert recall_suppress.redact(ADDRESS, table) == ""
+    # A value split across a sentence break removes both halves.
+    split = "x 42 Banpo-daero. Seocho-gu, Seoul y | keep me"
+    assert recall_suppress.redact(split, table) in ("keep me", "")
+    assert recall_suppress.redact("nothing here", table) == "nothing here"
