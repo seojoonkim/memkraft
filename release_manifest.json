@@ -805,7 +805,7 @@
     }
   ],
   "release": {
-    "active_branch": "release/4.5.0",
+    "active_branch": "release/4.5.1",
     "base_sha": "d35332d5d356de640d14593cd8f0af89709fa195",
     "release_paths": [
       ".github/workflows/gym-gate.yml",
@@ -872,6 +872,7 @@
       "docs/releases/4.4.2.md",
       "docs/releases/4.4.3.md",
       "docs/releases/4.5.0.md",
+      "docs/releases/4.5.1.md",
       "examples/execution_graph_adapter.py",
       "go.work",
       "pyproject.toml",
@@ -1007,7 +1008,7 @@
     "remote": "origin",
     "removed_paths": [],
     "state": "verified",
-    "version": "4.5.0"
+    "version": "4.5.1"
   },
   "schema": 2
 }
