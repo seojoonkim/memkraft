@@ -257,6 +257,54 @@ GENERIC_TRIGGER_MIN_LESSONS = 2
 GENERIC_TRIGGER_MAX_LEN = 2
 
 
+# Everyday Korean words that say nothing about *which* task a request is
+# (quantifiers, fillers, "check").  A curated lesson whose only overlap with the
+# query is these words is not about that query.  2026-11 Sano replay: one
+# lesson (trigger list built from a one-off request) matched 14 unrelated
+# requests 83 times on 모두/모든/내용/확인 alone, none about its real topic.
+FILLER_TRIGGERS = frozenset({
+    "모두", "모든", "전부", "내용", "확인", "이거", "그거", "저거", "다시", "지금",
+})
+
+
+def _filler_only(overlap: set) -> bool:
+    """True when every token a curated lesson matched on is a filler word.
+
+    The caller still keeps the lesson when the query shares two or more tokens,
+    at least one of them not a filler word, with one of the lesson's own
+    example requests.
+    """
+    return bool(overlap) and all(token in FILLER_TRIGGERS for token in overlap)
+
+
+# A request with this many distinct tokens is a long prompt (pasted brief,
+# classification rubric).  Long prompts contain almost every everyday word, so a
+# curated lesson needs LONG_QUERY_MIN_SPECIFIC *specific* (non-filler) trigger hits there, or
+# the request must cover most of one of the lesson's own example requests.
+# 2026-11 Sano replay: one lesson matched 29 long rubric prompts (319-706 tokens)
+# on 모두+목소리+확인 - a single specific word plus fillers.
+LONG_QUERY_TOKENS = 80
+LONG_QUERY_EXAMPLE_COVERAGE = 0.6
+LONG_QUERY_MIN_SPECIFIC = 2
+
+
+def _weak_long_query_hit(overlap: set, query_tokens: set, own_examples: List[set]) -> bool:
+    """True when a long request matched a curated lesson on too few specific triggers.
+
+    Kept (returns False) if the request covers at least
+    ``LONG_QUERY_EXAMPLE_COVERAGE`` of one of the lesson's own example requests
+    (examples with two or more tokens only).
+    """
+    if len(query_tokens) < LONG_QUERY_TOKENS:
+        return False
+    if len(overlap - FILLER_TRIGGERS) >= LONG_QUERY_MIN_SPECIFIC:
+        return False
+    return not any(
+        len(ex) >= 2 and len(query_tokens & ex) / len(ex) >= LONG_QUERY_EXAMPLE_COVERAGE
+        for ex in own_examples
+    )
+
+
 def _generic_trigger_only(
     token: str,
     query_tokens: set,
@@ -767,6 +815,20 @@ class ReasoningBankMixin:
             score = _jaccard(q_tokens, d_tokens)
             if curated and score > 0.0:
                 overlap = q_set & set(d_tokens)
+                if _filler_only(overlap):
+                    if curated_examples is None:
+                        curated_examples = self._curated_example_tokens(candidates, sw)
+                    own = curated_examples.get(str(cand.get("task_id") or ""), [])
+                    if not any(len(q_set & ex) >= 2 and (q_set & ex) - FILLER_TRIGGERS for ex in own):
+                        continue
+                if len(q_set) >= LONG_QUERY_TOKENS:
+                    if curated_examples is None:
+                        curated_examples = self._curated_example_tokens(candidates, sw)
+                    if _weak_long_query_hit(
+                        overlap, q_set,
+                        curated_examples.get(str(cand.get("task_id") or ""), []),
+                    ):
+                        continue
                 if len(overlap) == 1:
                     if curated_examples is None:
                         curated_examples = self._curated_example_tokens(candidates, sw)
