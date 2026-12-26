@@ -1024,10 +1024,20 @@ class MemKraftMemoryProvider(MemoryProvider):
         kept: List[Dict[str, Any]] = []
         for hit in hits:
             text = "{}\n{}".format(hit.get("snippet") or "", hit.get("match") or "")
-            if not recall_suppress.contains_suppressed(text, table):
-                kept.append(hit)
-                if len(kept) >= want:
-                    break
+            if recall_suppress.contains_suppressed(text, table):
+                # Remove only the sentences/lines quoting the forgotten value;
+                # unrelated facts recorded in the same turn stay recallable.
+                trimmed = {
+                    field: recall_suppress.redact(str(hit.get(field) or ""), table)
+                    for field in ("snippet", "match") if hit.get(field)
+                }
+                if not any(trimmed.values()):
+                    continue
+                fallback = next((v for v in trimmed.values() if v), "")
+                hit = dict(hit, **{k: (v or fallback) for k, v in trimmed.items()})
+            kept.append(hit)
+            if len(kept) >= want:
+                break
         return kept
 
     def _filter_stub_hits(self, results: List[Dict[str, Any]], keep_demoted: bool = True) -> List[Dict[str, Any]]:

@@ -147,6 +147,74 @@ def windows(base_dir: Any) -> Dict[int, Set[str]]:
     return table
 
 
+# Recall snippets join lines with " | "; sentences end with . ! ? or 。
+_SEGMENT_END = re.compile(r"\n+|\s\|\s|(?<=[.!?。])\s+")
+
+
+def _normalize_with_map(text: str) -> Tuple[str, List[int]]:
+    """``normalize`` plus, for each output char, the index of its source char."""
+    out: List[str] = []
+    src: List[int] = []
+    pending_space = -1
+    for i, ch in enumerate(str(text or "")):
+        if ch.isspace():
+            if out and pending_space < 0:
+                pending_space = i
+            continue
+        if pending_space >= 0:
+            out.append(" ")
+            src.append(pending_space)
+            pending_space = -1
+        for folded in ch.casefold():
+            out.append(folded)
+            src.append(i)
+    return "".join(out), src
+
+
+def suppressed_spans(text: str, table: Optional[Dict[int, Set[str]]]) -> List[Tuple[int, int]]:
+    """Source-text ``(start, end)`` ranges that match a suppressed window."""
+    if not table or not text:
+        return []
+    norm, src = _normalize_with_map(text)
+    spans = []
+    for length, digests in table.items():
+        for start in range(0, len(norm) - length + 1):
+            if _h(norm[start:start + length]) in digests:
+                spans.append((src[start], src[start + length - 1] + 1))
+    return spans
+
+
+def redact(text: str, table: Optional[Dict[int, Set[str]]]) -> str:
+    """Drop only the segments (lines / sentences) that quote a forgotten value.
+
+    Forgetting one fact must not erase the unrelated facts stored in the same
+    turn (AgentForgetBench: deletion granularity drives collateral loss).  A
+    segment is removed when any suppressed span overlaps it, so a value that
+    crosses a segment boundary takes both neighbours with it rather than
+    leaking a half.  Returns "" when nothing worth keeping remains.
+    """
+    spans = suppressed_spans(text, table)
+    if not spans:
+        return text
+    kept: List[str] = []
+    pos = 0
+    bounds = [(m.start(), m.end()) for m in _SEGMENT_END.finditer(text)] + [(len(text), len(text))]
+    for sep_start, sep_end in bounds:
+        seg_start, seg_end = pos, sep_start
+        pos = sep_end
+        segment = text[seg_start:seg_end].strip()
+        if not segment:
+            continue
+        if any(s < seg_end and e > seg_start for s, e in spans):
+            continue
+        kept.append(segment)
+    out = " | ".join(kept)
+    # Defence in depth: never return text that still matches.
+    if contains_suppressed(out, table):
+        return ""
+    return out if re.search(r"\w", out) else ""
+
+
 def contains_suppressed(text: str, table: Optional[Dict[int, Set[str]]]) -> bool:
     if not table or not text:
         return False
