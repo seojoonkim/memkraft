@@ -276,7 +276,7 @@
         "762dbe3506e14ba51545bb0c57ea18ea6a037ec1",
         "aaaf965d9adeca9a7e5faae2d466e098369bd16a",
         "23700eb49b4ad4e4de0bd7bf6e24cd8fbe03c6e0",
-        "cd0d049ba644069c9ebafa9bbbd6c9c625ade0b4"
+        "c5cec340eacc1b3705b53c2889583a0cbdb1748c"
       ],
       "evaluation_refs": [
         {
@@ -587,7 +587,7 @@
         "086a219d4cc834ea93cfe5f2992c394d84573b40",
         "24ea60ada61d4aeeb0b3ddd0bb6b121ccf188fae",
         "8c38e3c63ab2eab04f716584fa5f5c2adb8b677f",
-        "cd0d049ba644069c9ebafa9bbbd6c9c625ade0b4"
+        "c5cec340eacc1b3705b53c2889583a0cbdb1748c"
       ],
       "source_paths": [
         "src/memkraft/_corpus_index.py",
