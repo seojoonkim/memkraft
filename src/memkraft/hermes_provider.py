@@ -665,6 +665,10 @@ class MemKraftMemoryProvider(MemoryProvider):
         with redirect_stdout(io.StringIO()):
             self._store.init(verbose=False)
         self._exclude_duplicate_turn_chunks()
+        # Load the optional recall reranker in the background so the first
+        # turn's prefetch does not pay the model load.
+        from . import recall_rerank
+        recall_rerank.warm()
         # The owner's sayings apply to every profile, so they live in one shared
         # directory beside (not inside) the per-profile memory.
         owner_root = Path(str(kwargs.get("hermes_root") or "")) if kwargs.get("hermes_root") else None
@@ -893,7 +897,16 @@ class MemKraftMemoryProvider(MemoryProvider):
             # could use.  Replaying 14 days of live turns, 9-12% of Zeon/Sion/
             # Raon recall lines repeated a line already sent since the last
             # compaction.  Ask for extra hits to backfill the skipped ones.
-            results = self._recall_hits(query, want=width + min(len(delivered), width))
+            want = width + min(len(delivered), width)
+            from . import recall_rerank
+
+            model = recall_rerank.rerank_model()
+            if model:
+                # Shared words pick the pool; the cross-encoder picks the slots.
+                results = recall_rerank.rerank_hits(
+                    query, self._recall_hits(query, want=max(want, recall_rerank.pool_size())), model)
+            else:
+                results = self._recall_hits(query, want=want)
             fresh = [hit for hit in results if _recall_key(hit) not in delivered]
             results = fresh[:width]
             reasoning = (
