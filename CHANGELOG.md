@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## [4.5.2] — 2026-12-29
+
+- Optional cross-encoder rerank for Hermes recall (#180), off by default. Needs the `embedding` extra. On 70 real Zeon queries (350 injected lines, judged blind) unrelated lines went from 198 to 31 while clearly useful lines went from 84 to 83; median recall time rose from 0.17 s to 1.4 s on an Apple M4.
+- Hermes recall settings per profile: `<hermes_home>/memkraft-recall.json` (`rerank`, `rerank_min`, `platforms`, `stats`) wins over `MEMKRAFT_HERMES_RECALL_RERANK`, so one gateway process can rerank for one profile only. `stats` writes time, line count and outcome per recall, never text.
+- A Hermes turn that arrives while the reranker is loading, or while another turn is being scored for more than 3 s, uses the lexical order instead of waiting. A model that fails to load is logged once.
+- The reranker loads in half precision on a GPU and frees scratch memory after each recall (a process with `BAAI/bge-reranker-v2-m3` held 3.2 GB after 70 recalls instead of 4.3 GB), and starts from the local model cache without network access.
+- Curated lessons no longer match a request on filler words alone, or a long pasted prompt on a single specific word (#178).
+
 ## [4.5.1] — 2026-12-27
 
 Patch release. Ships to PyPI everything merged to `main` after the `v4.5.0` tag (2026-10-24). No migration; storage formats are unchanged. Several items below were already described under 4.5.0 in this changelog but were merged after that tag, so the 4.5.0 package on PyPI does not contain them.

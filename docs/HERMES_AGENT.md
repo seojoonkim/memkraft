@@ -78,6 +78,32 @@ holding a turn that has no artifact stays searchable. No file is deleted. Set
 again. The bookkeeping file `.memkraft/index/turn-chunks-without-artifact.json`
 is disposable: delete it and the next start rescans.
 
+### Optional rerank (off by default)
+
+Word overlap picks the candidates, so short messages can pull in unrelated past
+turns. With the `embedding` extra installed, a local cross-encoder can rescore
+the top candidates and drop the unrelated ones. Expect about 3 GB of memory for
+`BAAI/bge-reranker-v2-m3` and roughly a second more per recall on Apple Silicon.
+
+`MEMKRAFT_HERMES_RECALL_RERANK=<model id>` turns it on for the whole process. A
+gateway that serves several profiles can turn it on for one of them with
+`<that profile's HERMES_HOME>/memkraft-recall.json`, which wins over the
+environment and is read on every turn:
+
+```json
+{"rerank": "BAAI/bge-reranker-v2-m3", "rerank_min": 0.1,
+ "platforms": ["telegram"], "stats": true}
+```
+
+- `"rerank": "off"` opts the profile out. An unreadable file also means off.
+- `platforms` limits it to those Hermes platforms, so one-shot CLI runs do not
+  load the model. Leave it out to cover all of them.
+- `stats` appends time, line count and outcome per recall to
+  `state/memkraft-recall-stats.jsonl` in the profile home. It never stores text.
+
+The model loads in the background. Until it is ready, and whenever it fails or is
+busy with another turn for more than 3 seconds, recall keeps the lexical order.
+
 ## Privacy and storage
 
 The timing ledger stores closed-domain platform, task class, phase, outcome,

@@ -12,7 +12,8 @@
         "ace5046d71e159dd33cdbe133556e8b0431155e7",
         "ac44aba2799c0c404d7c3b1d76044cd6aadcc03b",
         "99dd9263de230b1600aa6bb76beadbffd98e265b",
-        "fd16d6d77fd59219fbfaea0b3fef580eba4aa243"
+        "fd16d6d77fd59219fbfaea0b3fef580eba4aa243",
+        "74a8a15b84bb730a4b8e56699109ebf1d079c71c"
       ],
       "evaluation_refs": [
         {
@@ -277,7 +278,11 @@
         "aaaf965d9adeca9a7e5faae2d466e098369bd16a",
         "23700eb49b4ad4e4de0bd7bf6e24cd8fbe03c6e0",
         "c5cec340eacc1b3705b53c2889583a0cbdb1748c",
-        "153750cbdad210139f284718352b6a46b99870e3"
+        "153750cbdad210139f284718352b6a46b99870e3",
+        "74a8a15b84bb730a4b8e56699109ebf1d079c71c",
+        "dc705351418e3fc28a049012b693fa6fda71512d",
+        "2de9d0fdf5a0cc5aee5b649939a525798e82dde0",
+        "dc4c3050d5bd5fb04e9b530d0ab7ff7abec9bdd1"
       ],
       "evaluation_refs": [
         {
@@ -823,7 +828,7 @@
     }
   ],
   "release": {
-    "active_branch": "release/4.5.1",
+    "active_branch": "release/4.5.2",
     "base_sha": "d35332d5d356de640d14593cd8f0af89709fa195",
     "release_paths": [
       ".github/workflows/gym-gate.yml",
@@ -891,6 +896,7 @@
       "docs/releases/4.4.3.md",
       "docs/releases/4.5.0.md",
       "docs/releases/4.5.1.md",
+      "docs/releases/4.5.2.md",
       "examples/execution_graph_adapter.py",
       "go.work",
       "pyproject.toml",
@@ -972,6 +978,7 @@
       "tests/test_improvement_ledger_review_regressions.py",
       "tests/test_install_integrity.py",
       "tests/test_integrations.py",
+      "tests/test_ko_bridge.py",
       "tests/test_korean_chat_entity_noise.py",
       "tests/test_lesson_action_first.py",
       "tests/test_lesson_min_score.py",
@@ -999,6 +1006,7 @@
       "tests/test_recall_host_notes.py",
       "tests/test_recall_hot_path.py",
       "tests/test_recall_near_copy.py",
+      "tests/test_recall_rerank.py",
       "tests/test_recall_snippet_anchor.py",
       "tests/test_release_lineage.py",
       "tests/test_run_assessment.py",
@@ -1022,14 +1030,12 @@
       "tests/test_version_integrity.py",
       "tests/test_wikiskill.py",
       "tests/test_write_gate.py",
-      "tools/pin_golden_usage_id.py",
-      "tests/test_ko_bridge.py",
-      "tests/test_recall_rerank.py"
+      "tools/pin_golden_usage_id.py"
     ],
     "remote": "origin",
     "removed_paths": [],
     "state": "verified",
-    "version": "4.5.1"
+    "version": "4.5.2"
   },
   "schema": 2
 }

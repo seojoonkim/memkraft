@@ -605,6 +605,8 @@ class MemKraftMemoryProvider(MemoryProvider):
         self._store: Optional[MemKraft] = None
         self._chunks_without_artifact: set = set()
         self._session_id = ""
+        self._hermes_home: Optional[Path] = None
+        self._platform = ""
         # session id -> recall notes already sent in the live context.
         self._delivered_recall: Dict[str, set] = {}
         self._installation_report: Optional[Dict[str, object]] = None
@@ -668,7 +670,9 @@ class MemKraftMemoryProvider(MemoryProvider):
         # Load the optional recall reranker in the background so the first
         # turn's prefetch does not pay the model load.
         from . import recall_rerank
-        recall_rerank.warm()
+        self._hermes_home = hermes_home
+        self._platform = str(kwargs.get("platform") or "")
+        recall_rerank.warm(recall_rerank.settings_for(hermes_home, self._platform).model)
         # The owner's sayings apply to every profile, so they live in one shared
         # directory beside (not inside) the per-profile memory.
         owner_root = Path(str(kwargs.get("hermes_root") or "")) if kwargs.get("hermes_root") else None
@@ -900,11 +904,15 @@ class MemKraftMemoryProvider(MemoryProvider):
             want = width + min(len(delivered), width)
             from . import recall_rerank
 
-            model = recall_rerank.rerank_model()
-            if model:
+            rerank = recall_rerank.settings_for(self._hermes_home, self._platform)
+            outcome = "off"
+            if rerank.model:
                 # Shared words pick the pool; the cross-encoder picks the slots.
-                results = recall_rerank.rerank_hits(
-                    query, self._recall_hits(query, want=max(want, recall_rerank.pool_size())), model)
+                results, outcome = recall_rerank.rerank(
+                    query, self._recall_hits(query, want=max(want, recall_rerank.pool_size())),
+                    rerank.model, rerank.min_score)
+                if outcome != "ok":
+                    results = results[:want]
             else:
                 results = self._recall_hits(query, want=want)
             fresh = [hit for hit in results if _recall_key(hit) not in delivered]
@@ -948,6 +956,10 @@ class MemKraftMemoryProvider(MemoryProvider):
         # that were plausibly delivered count as already in context.
         if time.monotonic() - started < _DELIVERED_MAX_PREFETCH_S:
             delivered.update(shown)
+        if rerank.stats:
+            recall_rerank.record_stats(
+                self._hermes_home, ms=round((time.monotonic() - started) * 1000),
+                lines=len(entries), outcome=outcome, platform=self._platform)
         if reasoning:
             reasoning = "\n".join(
                 line for line in reasoning.splitlines()
