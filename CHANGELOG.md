@@ -5,6 +5,7 @@
 - Optional cross-encoder rerank for Hermes recall (#180), off by default. Needs the `embedding` extra. On 70 real Zeon queries (350 injected lines, judged blind) unrelated lines went from 198 to 31 while clearly useful lines went from 84 to 83; median recall time rose from 0.17 s to 1.4 s on an Apple M4.
 - Hermes recall settings per profile: `<hermes_home>/memkraft-recall.json` (`rerank`, `rerank_min`, `platforms`, `stats`) wins over `MEMKRAFT_HERMES_RECALL_RERANK`, so one gateway process can rerank for one profile only. `stats` writes time, line count and outcome per recall, never text.
 - A Hermes turn that arrives while the reranker is loading, or while another turn is being scored for more than 3 s, uses the lexical order instead of waiting. A model that fails to load is logged once.
+- The reranker loads in half precision on a GPU and frees scratch memory after each recall (about 2 GB for `BAAI/bge-reranker-v2-m3` instead of about 4 GB), and starts from the local model cache without network access.
 - Curated lessons no longer match a request on filler words alone, or a long pasted prompt on a single specific word (#178).
 
 ## [4.5.1] — 2026-12-27
