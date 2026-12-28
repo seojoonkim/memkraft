@@ -181,9 +181,8 @@ def test_turn_during_model_load_uses_lexical_order_without_waiting(tmp_path, mon
 def test_scoring_is_serialized_and_a_blocked_turn_falls_back(monkeypatch):
     hits = [{"snippet": "a"}, {"snippet": "바늘"}]
     monkeypatch.setitem(recall_rerank._SCORERS, MODEL, _fake)
-    monkeypatch.setattr(recall_rerank, "_SCORE_WAIT_S", 0.05)
     with recall_rerank._SCORE_LOCK:
-        assert recall_rerank.rerank("q", hits, MODEL, 0.1) == (hits, "busy")
+        assert recall_rerank.rerank("q", hits, MODEL, 0.1, wait_s=0.05) == (hits, "busy")
     assert recall_rerank.rerank("q", hits, MODEL, 0.1) == ([hits[1]], "ok")
 
 
@@ -237,3 +236,31 @@ def test_loader_uses_half_precision_and_still_loads_on_old_libraries(monkeypatch
                         "model_kwargs": {"dtype": "float16"}}
     assert calls[-1] == ({"device": "mps", "max_length": 320} if old_library else calls[0])
     assert freed == [1]
+
+
+def test_slow_scoring_answers_with_the_lexical_lines_in_time(tmp_path, monkeypatch, fake_model):
+    release = threading.Event()
+
+    def slow(query, texts):
+        release.wait(10)
+        return _fake(query, texts)
+
+    plain, _ = _profile(tmp_path, monkeypatch, "sion")
+    p, home = _profile(tmp_path, monkeypatch, "zeon", {"rerank": MODEL, "stats": True})
+    p.prefetch(QUERY, session_id="warm-index")
+    monkeypatch.setitem(recall_rerank._SCORERS, MODEL, slow)
+    monkeypatch.setattr(recall_rerank, "RECALL_DEADLINE_S", 0.3)
+    try:
+        started = time.monotonic()
+        assert _files(p.prefetch(QUERY, session_id="a")) == _files(plain.prefetch(QUERY))
+        # The abandoned call still owns the model, so the next turn is "busy".
+        assert len(_files(p.prefetch(QUERY, session_id="b"))) == 3
+        assert time.monotonic() - started < 5
+    finally:
+        release.set()
+    assert recall_rerank._SCORE_LOCK.acquire(timeout=5)
+    recall_rerank._SCORE_LOCK.release()
+    monkeypatch.setattr(recall_rerank, "RECALL_DEADLINE_S", 5.0)
+    assert _files(p.prefetch(QUERY, session_id="c")) == RERANKED
+    rows = (home / recall_rerank.STATS_FILE).read_text(encoding="utf-8").splitlines()
+    assert [json.loads(row)["outcome"] for row in rows] == ["ok", "slow", "busy", "ok"]

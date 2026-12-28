@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [4.5.3] — 2026-12-29
+
+- Hermes recall with the reranker on answers with the lexical order when scoring has not finished 5 s after the recall started. In 4.5.2 a slow score on an overloaded machine (up to 26 s at load average 35) ran past Hermes' 8 s limit and the turn got no memory at all.
+
 ## [4.5.2] — 2026-12-29
 
 - Optional cross-encoder rerank for Hermes recall (#180), off by default. Needs the `embedding` extra. On 70 real Zeon queries (350 injected lines, judged blind) unrelated lines went from 198 to 31 while clearly useful lines went from 84 to 83; median recall time rose from 0.17 s to 1.4 s on an Apple M4.
