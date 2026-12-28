@@ -31,6 +31,7 @@ import json
 import logging
 import os
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
@@ -42,9 +43,10 @@ _SNIPPET_CHARS = 600
 
 SETTINGS_FILE = "memkraft-recall.json"
 STATS_FILE = Path("state") / "memkraft-recall-stats.jsonl"
-# Hermes drops a recall after 8 s; a turn waiting for another turn's scoring
-# gives up well before that and uses the lexical order.
-_SCORE_WAIT_S = 3.0
+# Hermes drops a recall that takes 8 s, and the turn then gets no memory at all.
+# On an overloaded Mac (load average 35) scoring took up to 26 s, so a recall
+# gives up on the reranker this long after it started and uses the lexical order.
+RECALL_DEADLINE_S = 5.0
 
 _LOCK = threading.Lock()
 _SCORE_LOCK = threading.Lock()
@@ -199,12 +201,13 @@ def set_scorer(model: str, scorer: Optional[Callable[[str, Sequence[str]], List[
         _SCORERS[model] = scorer
 
 
-def rerank(query: str, hits: List[Dict[str, Any]], model: str,
-           floor: float) -> Tuple[List[Dict[str, Any]], str]:
+def rerank(query: str, hits: List[Dict[str, Any]], model: str, floor: float,
+           wait_s: Optional[float] = None) -> Tuple[List[Dict[str, Any]], str]:
     """Return ``(hits, outcome)``; every outcome but ``ok`` keeps the order given.
 
     Never loads the model itself: a turn that arrives while it is loading
-    starts (or joins) the background load and uses the lexical order.
+    starts (or joins) the background load and uses the lexical order.  Returns
+    within ``wait_s`` even when scoring does not.
     """
     if not model:
         return hits, "off"
@@ -217,16 +220,31 @@ def rerank(query: str, hits: List[Dict[str, Any]], model: str,
     if scorer is None:
         return hits, "load_failed"
     texts = [str(hit.get("snippet") or hit.get("match") or "") for hit in hits]
+    deadline = time.monotonic() + (RECALL_DEADLINE_S if wait_s is None else wait_s)
     # One model instance serves every turn in the process; score one at a time.
-    if not _SCORE_LOCK.acquire(timeout=_SCORE_WAIT_S):
+    if not _SCORE_LOCK.acquire(timeout=max(0.0, deadline - time.monotonic())):
         return hits, "busy"
+    result: Dict[str, List[float]] = {}
+
+    def run() -> None:
+        try:
+            result["scores"] = scorer(query, texts)
+        except Exception:
+            pass
+        finally:
+            _SCORE_LOCK.release()
+
+    worker = threading.Thread(target=run, daemon=True, name="memkraft-rerank-score")
     try:
-        scores = scorer(query, texts)
-    except Exception:
-        return hits, "score_error"
-    finally:
+        worker.start()
+    except RuntimeError:
         _SCORE_LOCK.release()
-    if len(scores) != len(hits):
+        return hits, "score_error"
+    worker.join(max(0.0, deadline - time.monotonic()))
+    if worker.is_alive():
+        return hits, "slow"
+    scores = result.get("scores")
+    if scores is None or len(scores) != len(hits):
         return hits, "score_error"
     ranked = sorted(range(len(hits)), key=lambda index: -scores[index])
     return [hits[index] for index in ranked if scores[index] >= floor], "ok"

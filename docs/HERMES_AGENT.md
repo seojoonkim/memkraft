@@ -101,8 +101,9 @@ environment and is read on every turn:
 - `stats` appends time, line count and outcome per recall to
   `state/memkraft-recall-stats.jsonl` in the profile home. It never stores text.
 
-The model loads in the background. Until it is ready, and whenever it fails or is
-busy with another turn for more than 3 seconds, recall keeps the lexical order.
+The model loads in the background. Until it is ready, and whenever it fails or has
+not answered 5 seconds after the recall started (an overloaded machine, or another
+turn being scored), recall keeps the lexical order.
 
 ## Privacy and storage
 

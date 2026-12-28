@@ -910,7 +910,8 @@ class MemKraftMemoryProvider(MemoryProvider):
                 # Shared words pick the pool; the cross-encoder picks the slots.
                 results, outcome = recall_rerank.rerank(
                     query, self._recall_hits(query, want=max(want, recall_rerank.pool_size())),
-                    rerank.model, rerank.min_score)
+                    rerank.model, rerank.min_score,
+                    wait_s=recall_rerank.RECALL_DEADLINE_S - (time.monotonic() - started))
                 if outcome != "ok":
                     results = results[:want]
             else:
