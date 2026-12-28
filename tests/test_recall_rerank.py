@@ -206,3 +206,34 @@ def test_stats_hold_numbers_and_never_text(tmp_path, monkeypatch, fake_model):
     assert (row["lines"], row["outcome"], row["platform"]) == (1, "ok", "telegram")
     assert isinstance(row["ms"], int) and "턴테이블" not in raw and set(row) == {"ts", "ms", "lines", "outcome", "platform"}
     assert not (quiet_home / recall_rerank.STATS_FILE).exists()
+
+
+@pytest.mark.parametrize("old_library", [False, True])
+def test_loader_uses_half_precision_and_still_loads_on_old_libraries(monkeypatch, old_library):
+    import sys
+    import types
+
+    calls, freed = [], []
+
+    class CrossEncoder:
+        def __init__(self, model, **options):
+            calls.append(options)
+            if old_library and set(options) - {"device", "max_length"}:
+                raise TypeError("unexpected keyword argument")
+
+        def predict(self, pairs, **_):
+            return [0.5 for _ in pairs]
+
+    torch = types.SimpleNamespace(
+        float16="float16", cuda=types.SimpleNamespace(is_available=lambda: False),
+        backends=types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda: True)),
+        mps=types.SimpleNamespace(empty_cache=lambda: freed.append(1)))
+    monkeypatch.delenv("MEMKRAFT_HERMES_RECALL_RERANK_DEVICE", raising=False)
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    monkeypatch.setitem(sys.modules, "sentence_transformers", types.SimpleNamespace(CrossEncoder=CrossEncoder))
+    score = recall_rerank._load_cross_encoder("m")
+    assert score("q", ["a", "b"]) == [0.5, 0.5]
+    assert calls[0] == {"device": "mps", "max_length": 320, "local_files_only": True,
+                        "model_kwargs": {"dtype": "float16"}}
+    assert calls[-1] == ({"device": "mps", "max_length": 320} if old_library else calls[0])
+    assert freed == [1]

@@ -141,7 +141,10 @@ def _load_cross_encoder(model: str) -> Callable[[str, Sequence[str]], List[float
         # A downloaded model needs no network round trips to start.
         encoder = CrossEncoder(model, local_files_only=True, **options)
     except Exception:
-        encoder = CrossEncoder(model, **options)
+        try:
+            encoder = CrossEncoder(model, **options)
+        except TypeError:  # sentence-transformers without these options
+            encoder = CrossEncoder(model, device=device, max_length=320)
 
     def score(query: str, texts: Sequence[str]) -> List[float]:
         pairs = [(query, text[:_SNIPPET_CHARS]) for text in texts]
