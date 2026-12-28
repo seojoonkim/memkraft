@@ -823,7 +823,7 @@
     }
   ],
   "release": {
-    "active_branch": "release/4.5.1",
+    "active_branch": "release/4.5.2",
     "base_sha": "d35332d5d356de640d14593cd8f0af89709fa195",
     "release_paths": [
       ".github/workflows/gym-gate.yml",
@@ -891,6 +891,7 @@
       "docs/releases/4.4.3.md",
       "docs/releases/4.5.0.md",
       "docs/releases/4.5.1.md",
+      "docs/releases/4.5.2.md",
       "examples/execution_graph_adapter.py",
       "go.work",
       "pyproject.toml",
@@ -972,6 +973,7 @@
       "tests/test_improvement_ledger_review_regressions.py",
       "tests/test_install_integrity.py",
       "tests/test_integrations.py",
+      "tests/test_ko_bridge.py",
       "tests/test_korean_chat_entity_noise.py",
       "tests/test_lesson_action_first.py",
       "tests/test_lesson_min_score.py",
@@ -999,6 +1001,7 @@
       "tests/test_recall_host_notes.py",
       "tests/test_recall_hot_path.py",
       "tests/test_recall_near_copy.py",
+      "tests/test_recall_rerank.py",
       "tests/test_recall_snippet_anchor.py",
       "tests/test_release_lineage.py",
       "tests/test_run_assessment.py",
@@ -1022,14 +1025,12 @@
       "tests/test_version_integrity.py",
       "tests/test_wikiskill.py",
       "tests/test_write_gate.py",
-      "tools/pin_golden_usage_id.py",
-      "tests/test_ko_bridge.py",
-      "tests/test_recall_rerank.py"
+      "tools/pin_golden_usage_id.py"
     ],
     "remote": "origin",
     "removed_paths": [],
     "state": "verified",
-    "version": "4.5.1"
+    "version": "4.5.2"
   },
   "schema": 2
 }
