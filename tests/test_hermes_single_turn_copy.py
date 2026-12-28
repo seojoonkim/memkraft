@@ -119,3 +119,44 @@ def test_filtered_and_plain_search_keep_separate_index_caches(tmp_path):
         assert not any(f.startswith("live-notes/hermes-session-") for f in _files(provider, "AmberHeron"))
         hits = plain.search("AmberHeron", top_k=20, cache=False)
         assert any(h["file"].startswith("live-notes/hermes-session-") for h in hits)
+
+
+_CRON_PREAMBLE = (
+    "[IMPORTANT: You are running as a scheduled cron job. DELIVERY: Your final "
+    "response will be automatically delivered to the user]\n\n"
+)
+
+
+def _legacy_turn(base, name, user, assistant):
+    # Older provider versions stored the whole cron prompt, even for silent runs.
+    (base / "artifacts").mkdir(parents=True, exist_ok=True)
+    (base / "artifacts" / name).write_text(
+        "Recorded: **2026-10-20**\nUser: {}\nAssistant: {}\n".format(user, assistant), encoding="utf-8")
+
+
+def test_legacy_silent_cron_runs_are_left_out_of_ranking(tmp_path):
+    base = tmp_path / "memkraft"
+    prompt = _CRON_PREAMBLE + "Drain the backlog and mention QuartzHeron checks."
+    _legacy_turn(base, "silentrun.md", prompt, "[SILENT]")
+    _legacy_turn(base, "reportrun.md", prompt, "Checked QuartzHeron: two items fixed.")
+    _legacy_turn(base, "usersilent.md", "Reply [SILENT] if QuartzHeron is fine.", "[SILENT]")
+
+    # A store written before this change: no bookkeeping file yet.
+    provider = _provider(tmp_path)
+    provider.sync_turn("Remember the harbor code QuartzHeron.", "Recorded.", session_id="s")
+    files = _files(provider, "QuartzHeron")
+
+    assert "artifacts/silentrun.md" not in files
+    # A cron run that reported something and an ordinary turn stay recallable.
+    assert "artifacts/reportrun.md" in files
+    assert "artifacts/usersilent.md" in files
+    assert (base / "artifacts" / "silentrun.md").exists()  # ranking only, nothing deleted
+    assert "silentrun.md" in (base / ".memkraft" / "index" / "silent-cron-artifacts.json").read_text()
+
+
+def test_search_chunks_override_keeps_legacy_silent_runs(tmp_path, monkeypatch):
+    base = tmp_path / "memkraft"
+    _legacy_turn(base, "silentrun.md", _CRON_PREAMBLE + "Check JadeLynx.", "[SILENT]")
+    monkeypatch.setenv("MEMKRAFT_HERMES_SEARCH_CHUNKS", "1")
+
+    assert "artifacts/silentrun.md" in _files(_provider(tmp_path), "JadeLynx")

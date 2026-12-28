@@ -93,6 +93,33 @@ def _uncovered_chunks(live_notes: Path, artifacts: Path) -> set:
     return uncovered
 
 
+_SILENT_REPLY = "[SILENT]"
+
+
+def _silent_cron_artifacts(artifacts: Path) -> set:
+    """Names of stored turns that are a whole cron prompt answered "[SILENT]".
+
+    ``sync_turn`` no longer stores these, but older stores keep thousands of
+    them (4,663 of 14,498 Zeon artifacts in 2026-12).  Each repeats a long job
+    prompt, so they fill the first recall window, recall then rejects every
+    one, and the next wider window costs about ten times as much.
+    """
+    if not artifacts.is_dir():
+        return set()
+    names = set()
+    for path in artifacts.glob("*.md"):
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        if not text.rstrip().endswith(_SILENT_REPLY) or len(_TURN_START.findall(text)) != 1:
+            continue
+        reply_at = text.rfind("\nAssistant:")
+        if reply_at < 0 or text[reply_at + len("\nAssistant:"):].strip() != _SILENT_REPLY:
+            continue
+        user_at = text.find("User: ")
+        if _is_cron_job_prompt(text[user_at + len("User: "):reply_at]):
+            names.add(path.name)
+    return names
+
+
 def _write_json_atomic(path: Path, payload: Dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name("{}.{}.tmp".format(path.name, os.getpid()))
@@ -1108,13 +1135,39 @@ class MemKraftMemoryProvider(MemoryProvider):
             self._chunks_without_artifact.update(self._load_uncovered_chunks())
         except (OSError, ValueError):
             return  # cannot tell which copies match: keep searching everything
+        try:
+            silent = frozenset(self._load_silent_cron_artifacts())
+        except (OSError, ValueError, KeyError):
+            silent = frozenset()
         marker = os.sep + "live-notes" + os.sep + _SESSION_CHUNK_PREFIX
+        artifacts_dir = os.sep + "artifacts" + os.sep
         keep = self._chunks_without_artifact
 
         def skip(path: str) -> bool:
-            return marker in path and os.path.basename(path) not in keep
+            name = os.path.basename(path)
+            if marker in path:
+                return name not in keep
+            return bool(silent) and name in silent and artifacts_dir in path
 
         store.search_exclude = skip
+
+    def _load_silent_cron_artifacts(self) -> List[str]:
+        """Artifact names of stored silent cron runs, scanned once per store.
+
+        New silent runs are never stored, so the set only shrinks (files
+        removed elsewhere simply stop matching).  Nothing is deleted; delete
+        the state file to rescan.
+        """
+        store = self._store
+        path = Path(store.base_dir) / ".memkraft" / "index" / "silent-cron-artifacts.json"
+        if path.exists():
+            return list(json.loads(path.read_text(encoding="utf-8"))["artifacts"])
+        with _process_lock(store.live_notes_dir / ".turn-chunks.lock"):
+            if path.exists():
+                return list(json.loads(path.read_text(encoding="utf-8"))["artifacts"])
+            names = sorted(_silent_cron_artifacts(Path(store.base_dir) / "artifacts"))
+            _write_json_atomic(path, {"artifacts": names})
+        return names
 
     def _uncovered_state_path(self) -> Path:
         return Path(self._store.base_dir) / ".memkraft" / "index" / "turn-chunks-without-artifact.json"
