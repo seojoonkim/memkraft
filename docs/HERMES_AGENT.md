@@ -78,6 +78,14 @@ holding a turn that has no artifact stays searchable. No file is deleted. Set
 again. The bookkeeping file `.memkraft/index/turn-chunks-without-artifact.json`
 is disposable: delete it and the next start rescans.
 
+Stores written before 4.5.1 also hold whole scheduled-job prompts whose run
+answered only `[SILENT]` (newer versions do not store these). Recall never
+returns them, but they filled the first ranking window and forced the slower
+wider windows. Recall leaves those artifacts out of ranking too; the list is
+kept in `.memkraft/index/silent-cron-artifacts.json` (disposable, rebuilt on
+the next start). Nothing is deleted, and `MEMKRAFT_HERMES_SEARCH_CHUNKS=1`
+ranks them again.
+
 ### Optional rerank (off by default)
 
 Word overlap picks the candidates, so short messages can pull in unrelated past

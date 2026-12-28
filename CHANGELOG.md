@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [4.5.4] — 2026-12-29
+
+- Hermes recall leaves stored silent cron runs out of ranking. Stores written before 4.5.1 kept the whole job prompt of every run that answered only `[SILENT]` (4,663 of 14,498 artifacts in one real store). Recall never returned them, but on long cron prompts they took all 12 slots of the first search window, so recall had to search again with 80 or 240 slots. On that store a recall for seven real cron prompts went from 1.0–3.0 s (median 2.3 s) to 0.5–1.6 s (median 1.2 s), and two of the seven that returned nothing now return 5 notes. Nothing is deleted; `MEMKRAFT_HERMES_SEARCH_CHUNKS=1` ranks them again.
+
 ## [4.5.3] — 2026-12-29
 
 - Hermes recall with the reranker on answers with the lexical order when scoring has not finished 5 s after the recall started. In 4.5.2 a slow score on an overloaded machine (up to 26 s at load average 35) ran past Hermes' 8 s limit and the turn got no memory at all.

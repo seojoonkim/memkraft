@@ -13,7 +13,7 @@ except ImportError:  # Python 3.9/3.10
 import memkraft
 
 
-RELEASE_VERSION = "4.5.3"
+RELEASE_VERSION = "4.5.4"
 RELEASE_DATE = "2026-12-29"
 
 
