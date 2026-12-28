@@ -82,7 +82,7 @@ is disposable: delete it and the next start rescans.
 
 Word overlap picks the candidates, so short messages can pull in unrelated past
 turns. With the `embedding` extra installed, a local cross-encoder can rescore
-the top candidates and drop the unrelated ones. Expect about 2 GB of memory for
+the top candidates and drop the unrelated ones. Expect about 3 GB of memory for
 `BAAI/bge-reranker-v2-m3` and roughly a second more per recall on Apple Silicon.
 
 `MEMKRAFT_HERMES_RECALL_RERANK=<model id>` turns it on for the whole process. A

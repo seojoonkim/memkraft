@@ -21,7 +21,7 @@ profile and wins over the environment::
      "platforms": ["telegram"], "stats": true}
 
 ``"rerank": "off"`` opts a profile out, ``platforms`` limits it to those Hermes
-platforms (a one-shot CLI run should not load a 2 GB model), and ``stats``
+platforms (a one-shot CLI run should not load a model of several GB), and ``stats``
 appends one line per recall (time, counts, outcome; never any text) to
 ``<hermes_home>/state/memkraft-recall-stats.jsonl``.
 """
@@ -131,9 +131,9 @@ def _load_cross_encoder(model: str) -> Callable[[str, Sequence[str]], List[float
     if not device:
         device = ("mps" if torch.backends.mps.is_available()
                   else "cuda" if torch.cuda.is_available() else "cpu")
-    # Half precision on a GPU: bge-reranker-v2-m3 held 3.8-4.3 GB at full
-    # precision and about 2.4 GB at half, with the same keep/drop decision on
-    # 416 of 416 replayed pairs.
+    # Half precision on a GPU: after 70 replayed turns the process held 3.2 GB
+    # with bge-reranker-v2-m3 instead of 4.3 GB, with the same keep/drop
+    # decision on 416 of 416 replayed pairs.
     options: Dict[str, Any] = {"device": device, "max_length": 320}
     if device.split(":")[0] in ("mps", "cuda"):
         options["model_kwargs"] = {"dtype": torch.float16}
