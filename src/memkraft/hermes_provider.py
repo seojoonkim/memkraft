@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import threading
 import time
 from contextlib import contextmanager, redirect_stdout
@@ -335,6 +336,37 @@ def _recall_key(hit: Dict[str, Any]) -> tuple:
     """Identity of a recalled note: its file plus the quoted text."""
     snippet = str(hit.get("snippet") or hit.get("match") or "").strip()
     return (str(hit.get("file") or "memory"), snippet)
+
+
+def _recalls_in_context(hermes_home: Optional[Path], session_id: str) -> List[str]:
+    """Sent texts carrying a recall block that Hermes still replays for this session.
+
+    Hermes stores the exact text it sent (``api_content``) and keeps a row
+    ``active`` while it is part of the conversation; compression archives it.
+    Read-only, and empty on any problem (no file, older schema, busy).
+    """
+    if hermes_home is None or not session_id:
+        return []
+    path = Path(hermes_home) / "state.db"
+    if not path.is_file():
+        return []
+    try:
+        con = sqlite3.connect("file:{}?mode=ro".format(path), uri=True, timeout=0.5)
+        try:
+            return [str(row[0]) for row in con.execute(
+                "select api_content from messages where session_id = ? and active = 1"
+                " and role = 'user' and api_content like '%MemKraft recall:%'", (session_id,))]
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return []
+
+
+def _is_in_context(key: tuple, sent: List[str]) -> bool:
+    """Whether a sent text quotes this note (same file, same quoted text)."""
+    source, snippet = key
+    return bool(snippet) and any(
+        "- " + source in text and ": " + snippet in text for text in sent)
 
 
 def _recall_width(query: str) -> int:
@@ -940,7 +972,11 @@ class MemKraftMemoryProvider(MemoryProvider):
             # could use.  Replaying 14 days of live turns, 9-12% of Zeon/Sion/
             # Raon recall lines repeated a line already sent since the last
             # compaction.  Ask for extra hits to backfill the skipped ones.
-            want = width + min(len(delivered), width)
+            # The in-memory list dies with the agent, which Hermes drops after
+            # an idle hour while the conversation lives on, so the session's
+            # own sent texts are checked as well.
+            sent = _recalls_in_context(self._hermes_home, sid)
+            want = width + min(len(delivered) + sum(t.count("\n- ") for t in sent), width)
             from . import recall_rerank
 
             rerank = recall_rerank.settings_for(self._hermes_home, self._platform)
@@ -958,7 +994,8 @@ class MemKraftMemoryProvider(MemoryProvider):
                     query, want=want, pool=want * _GROUP_POOL_FACTOR if self._scoped() else 0)
             if self._scoped():
                 results = self._scope_to_chat(results)
-            fresh = [hit for hit in results if _recall_key(hit) not in delivered]
+            fresh = [hit for hit in results if _recall_key(hit) not in delivered
+                     and not _is_in_context(_recall_key(hit), sent)]
             results = fresh[:width]
             reasoning = (
                 self._store.development_inject_for_task(query, style="full", min_score=_lesson_min_score())

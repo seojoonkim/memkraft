@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [4.5.6] — 2027-01-02
+
+- Hermes recall no longer repeats notes that are still in the conversation after Hermes rebuilds the agent. The list of already sent notes (#173) lived only in the provider object, and Hermes drops an idle agent after an hour while the conversation goes on, so the next turn started with an empty list. Recall now also reads the session's own sent texts from Hermes' `state.db` (read-only, active rows only). In 14 hours of real turns (202 recalled lines, five profiles) 13 lines repeated a note still in context; the new rule drops all 13 and keeps the 15 repeats that followed a compaction, because those notes had left the context. If `state.db` is missing, busy or has an older schema, the in-memory list works as before.
+
 ## [4.5.5] — 2027-01-01
 
 - Hermes recall in a Telegram/Slack group chat puts that group's own notes first and notes from the owner's private DM last. One profile serves a DM and a dozen topic groups from one store, and recall ranked them all together: replaying 33 real group messages from Sano's store, 66 of 245 recalled lines came from the same group, 65 from other groups and 3 quoted the private DM. With this change the same replay gives 100 same-group lines, 39 other-group lines and no DM lines; queries with no same-group line went from 6 to 2. Recall does not search more: it reorders the candidates the existing search already returned (median recall 0.9–1.3 s vs 1.1–1.4 s before). DMs and chats without an id behave as before. New artifacts record `chat_id` and `chat_type`; older ones are matched through the Hermes session database (read-only), so no migration is needed. A note that names a chat but not its type, or whose session cannot be looked up at that moment, counts as private and goes last; a failed lookup is retried after 30 seconds instead of being remembered.

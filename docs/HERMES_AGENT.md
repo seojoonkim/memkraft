@@ -64,6 +64,11 @@ else matches. Since 4.2.1, when those pages fill the first 12 search results,
 prefetch widens the candidate window to 80 and then 240 results until five real
 documents surface. Up to two matching owner sayings are added verbatim.
 
+A note already sent in the same conversation is skipped while it is still in
+context. Since 4.5.6 this also holds after Hermes drops an idle agent and builds
+a new one: recall reads the session's own sent texts from Hermes' `state.db`
+(read-only). After a compaction the note can be recalled again.
+
 Since 4.2.2 the provider keeps a disposable token cache in
 `$HERMES_HOME/memkraft/.memkraft/index/`, so the first recall after a gateway
 restart re-reads only changed files. Between turns it reuses a verified store

@@ -333,6 +333,11 @@
           "kind": "pytest",
           "node": "all",
           "path": "tests/test_recall_chat_scope.py"
+        },
+        {
+          "kind": "pytest",
+          "node": "all",
+          "path": "tests/test_recall_sent_notes_after_agent_rebuild.py"
         }
       ],
       "id": "feature.hermes-agent-auto-bundle-4.1.0",
@@ -838,7 +843,7 @@
     }
   ],
   "release": {
-    "active_branch": "release/4.5.5",
+    "active_branch": "release/4.5.6",
     "base_sha": "d35332d5d356de640d14593cd8f0af89709fa195",
     "release_paths": [
       ".github/workflows/gym-gate.yml",
@@ -910,6 +915,7 @@
       "docs/releases/4.5.3.md",
       "docs/releases/4.5.4.md",
       "docs/releases/4.5.5.md",
+      "docs/releases/4.5.6.md",
       "examples/execution_graph_adapter.py",
       "go.work",
       "pyproject.toml",
@@ -1021,6 +1027,7 @@
       "tests/test_recall_hot_path.py",
       "tests/test_recall_near_copy.py",
       "tests/test_recall_rerank.py",
+      "tests/test_recall_sent_notes_after_agent_rebuild.py",
       "tests/test_recall_snippet_anchor.py",
       "tests/test_release_lineage.py",
       "tests/test_run_assessment.py",
@@ -1049,7 +1056,7 @@
     "remote": "origin",
     "removed_paths": [],
     "state": "verified",
-    "version": "4.5.5"
+    "version": "4.5.6"
   },
   "schema": 2
 }
