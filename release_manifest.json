@@ -325,6 +325,11 @@
           "kind": "pytest",
           "node": "all",
           "path": "tests/test_recall_rerank.py"
+        },
+        {
+          "kind": "pytest",
+          "node": "all",
+          "path": "tests/test_recall_chat_scope.py"
         }
       ],
       "id": "feature.hermes-agent-auto-bundle-4.1.0",
@@ -352,7 +357,8 @@
         "src/memkraft/development_experience.py",
         "src/memkraft/hermes_provider.py",
         "src/memkraft/ko_bridge.py",
-        "src/memkraft/recall_rerank.py"
+        "src/memkraft/recall_rerank.py",
+        "src/memkraft/recall_scope.py"
       ],
       "state": "verified"
     },
@@ -829,7 +835,7 @@
     }
   ],
   "release": {
-    "active_branch": "release/4.5.4",
+    "active_branch": "release/4.5.5",
     "base_sha": "d35332d5d356de640d14593cd8f0af89709fa195",
     "release_paths": [
       ".github/workflows/gym-gate.yml",
@@ -900,6 +906,7 @@
       "docs/releases/4.5.2.md",
       "docs/releases/4.5.3.md",
       "docs/releases/4.5.4.md",
+      "docs/releases/4.5.5.md",
       "examples/execution_graph_adapter.py",
       "go.work",
       "pyproject.toml",
@@ -911,6 +918,7 @@
       "scripts/ff_merge_pr.sh",
       "scripts/install_hermes_plugin.py",
       "setup.py",
+      "src/memkraft/recall_scope.py",
       "tests/conformance/**",
       "tests/conftest.py",
       "tests/golden/README.md",
@@ -1004,6 +1012,7 @@
       "tests/test_reasoning_bank.py",
       "tests/test_reasoning_bank_injection.py",
       "tests/test_recall_abstain_cron_prompt.py",
+      "tests/test_recall_chat_scope.py",
       "tests/test_recall_diversity.py",
       "tests/test_recall_forget.py",
       "tests/test_recall_host_notes.py",
@@ -1038,7 +1047,7 @@
     "remote": "origin",
     "removed_paths": [],
     "state": "verified",
-    "version": "4.5.4"
+    "version": "4.5.5"
   },
   "schema": 2
 }

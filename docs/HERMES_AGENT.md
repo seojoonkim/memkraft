@@ -78,6 +78,12 @@ holding a turn that has no artifact stays searchable. No file is deleted. Set
 again. The bookkeeping file `.memkraft/index/turn-chunks-without-artifact.json`
 is disposable: delete it and the next start rescans.
 
+In a group chat (Hermes passes `chat_id` and `chat_type`), recall puts notes
+written in that same chat first and notes from a private DM last, so a short
+group message does not pull up the owner's private conversation. The ranking
+reuses the candidates of the normal search. New artifacts store `chat_id` and
+`chat_type`; older ones are mapped through Hermes' `state.db` (read-only).
+
 Stores written before 4.5.1 also hold whole scheduled-job prompts whose run
 answered only `[SILENT]` (newer versions do not store these). Recall never
 returns them, but they filled the first ranking window and forced the slower

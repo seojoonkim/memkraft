@@ -320,6 +320,11 @@ _AGGREGATE_QUERY = re.compile(
     re.IGNORECASE,
 )
 RECALL_WANT = 5
+# In a group chat recall keeps up to this many times the slots it fills from
+# the search it already ran, so notes from that same chat can win slots held
+# by other chats' notes.  It never widens the search itself: asking the first
+# 12-slot window for 15 notes forced the 80-slot search on most group turns.
+_GROUP_POOL_FACTOR = 3
 AGGREGATE_RECALL_WANT = 10
 
 
@@ -634,6 +639,9 @@ class MemKraftMemoryProvider(MemoryProvider):
         self._session_id = ""
         self._hermes_home: Optional[Path] = None
         self._platform = ""
+        self._chat_id = ""
+        self._chat_type = ""
+        self._chat_index = None
         # session id -> recall notes already sent in the live context.
         self._delivered_recall: Dict[str, set] = {}
         self._installation_report: Optional[Dict[str, object]] = None
@@ -717,6 +725,10 @@ class MemKraftMemoryProvider(MemoryProvider):
             or (hp[-1] if len(hp) > 2 and hp[-2] == "profiles" else "default")
         ).strip().lower()
         self._session_id = session_id
+        # The chat this provider serves; recall in a group keeps to that group.
+        self._chat_id = str(kwargs.get("chat_id") or "")
+        self._chat_type = str(kwargs.get("chat_type") or "").strip().lower()
+        self._chat_index = None
 
     def system_prompt_block(self) -> str:
         return (
@@ -942,7 +954,10 @@ class MemKraftMemoryProvider(MemoryProvider):
                 if outcome != "ok":
                     results = results[:want]
             else:
-                results = self._recall_hits(query, want=want)
+                results = self._recall_hits(
+                    query, want=want, pool=want * _GROUP_POOL_FACTOR if self._scoped() else 0)
+            if self._scoped():
+                results = self._scope_to_chat(results)
             fresh = [hit for hit in results if _recall_key(hit) not in delivered]
             results = fresh[:width]
             reasoning = (
@@ -1025,7 +1040,24 @@ class MemKraftMemoryProvider(MemoryProvider):
     # that equal a query word), so widen until enough real documents surface.
     _RECALL_WINDOWS = (12, 80, 240)
 
-    def _recall_hits(self, query: str, want: int = 5) -> List[Dict[str, Any]]:
+    def _scoped(self) -> bool:
+        from .recall_scope import is_group
+
+        return bool(self._chat_id) and is_group(self._chat_type)
+
+    def _scope_to_chat(self, hits: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """In a group chat, that chat's notes first and private-DM notes last."""
+        from .recall_scope import ChatIndex, scope_rank
+
+        try:
+            if self._chat_index is None:
+                base = Path(getattr(self._store, "base_dir", "") or ".")
+                self._chat_index = ChatIndex(base, self._hermes_home)
+            return scope_rank(hits, self._chat_id, self._chat_index)
+        except Exception:
+            return hits
+
+    def _recall_hits(self, query: str, want: int = 5, pool: int = 0) -> List[Dict[str, Any]]:
         filtered: List[Dict[str, Any]] = []
         seen_total = -1
         base = Path(getattr(self._store, "base_dir", "") or ".")
@@ -1037,12 +1069,13 @@ class MemKraftMemoryProvider(MemoryProvider):
         for window in self._RECALL_WINDOWS:
             raw = _demote_cron_prompt_hits(base, self._store.search(search_query, top_k=window))
             filtered = self._drop_forgotten(
-                _diversify_hits(self._filter_stub_hits(raw, keep_demoted=False)), table, want)
+                _diversify_hits(self._filter_stub_hits(raw, keep_demoted=False)), table,
+                max(want, pool))
             if len(filtered) >= want or len(raw) < window or len(raw) == seen_total:
                 break
             seen_total = len(raw)
         if filtered:
-            return filtered[:want]
+            return filtered[:max(want, pool)]
         # Last resort.  Text quoted from a stored scheduled-job prompt is never
         # returned, even here: it is another job's instructions, not a memory,
         # so an empty recall (abstain) is the honest answer.  Replaying 20 real
@@ -1290,6 +1323,10 @@ class MemKraftMemoryProvider(MemoryProvider):
         artifact_provenance.update(provenance or {})
         artifact_provenance.update(kwargs)
         artifact_provenance["session_id"] = source_session
+        if self._chat_id:
+            artifact_provenance.setdefault("chat_id", self._chat_id)
+            if self._chat_type:
+                artifact_provenance.setdefault("chat_type", self._chat_type)
         if messages:
             for message in messages:
                 role = message.get("role")

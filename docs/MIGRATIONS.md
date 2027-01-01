@@ -25,6 +25,7 @@
 | 3.2.x | 3.3.0 | no (additive/read-compatible execution Preview) | schema rewrite 없음; first execution apply lazily creates `.memkraft/execution/events.jsonl` | 3.2.x 재설치; 새 execution 파일은 이전 버전이 무시 | none; execution audit log retained |
 | 4.2.2 | 4.3.0 | no (additive) | 없음; curated lesson은 `curated-lesson` 태그가 붙은 기존 ReasoningBank trajectory | 4.2.2 재설치; 이전 버전은 일반 failure lesson으로 읽음 | none; Markdown과 JSONL 형식 변경 없음 |
 | 4.4.2 | 4.4.3 | no | 없음; Hermes recall 중복·크론 안내문 제외 | 4.4.2 재설치 | none; 저장 형식 변경 없음 |
+| 4.5.4 | 4.5.5 | no | 없음; 단체방 recall이 그 방 기록을 먼저, 개인 DM 기록을 맨 뒤로 정렬 | 4.5.4 재설치 | none; 새 artifact에 chat_id·chat_type만 추가 |
 | 4.5.3 | 4.5.4 | no | 없음; 예전 저장소의 [SILENT] 예약 작업 기록을 검색 순위에서 제외(파일은 그대로) | 4.5.3 재설치 | none; 저장 형식 변경 없음 |
 | 4.5.2 | 4.5.3 | no | 없음; recall 재정렬이 5초 안에 끝나지 않으면 기존 순서 사용 | 4.5.2 재설치 | none; 저장 형식 변경 없음 |
 | 4.5.1 | 4.5.2 | no | 없음; 선택형 recall 재정렬(기본 꺼짐)과 프로필별 설정 파일 추가 | 4.5.1 재설치, `memkraft-recall.json` 무시됨 | none; 저장 형식 변경 없음 |

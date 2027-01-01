@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 _PROVENANCE_FIELDS = (
     "session_id", "parent_session_id", "lineage_key", "platform", "chat_id",
-    "thread_id", "account_id", "profile", "agent_identity",
+    "chat_type", "thread_id", "account_id", "profile", "agent_identity",
     "user_platform_message_id", "assistant_platform_message_id", "timestamp",
     "origin_kind",
 )

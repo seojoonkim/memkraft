@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [4.5.5] — 2027-01-01
+
+- Hermes recall in a Telegram/Slack group chat puts that group's own notes first and notes from the owner's private DM last. One profile serves a DM and a dozen topic groups from one store, and recall ranked them all together: replaying 33 real group messages from Sano's store, 66 of 245 recalled lines came from the same group, 65 from other groups and 3 quoted the private DM. With this change the same replay gives 100 same-group lines, 39 other-group lines and no DM lines; queries with no same-group line went from 6 to 2. Recall does not search more: it reorders the candidates the existing search already returned (median recall 0.9–1.3 s vs 1.1–1.4 s before). DMs and chats without an id behave as before. New artifacts record `chat_id` and `chat_type`; older ones are matched through the Hermes session database (read-only), so no migration is needed.
+
 ## [4.5.4] — 2026-12-29
 
 - Hermes recall leaves stored silent cron runs out of ranking. Stores written before 4.5.1 kept the whole job prompt of every run that answered only `[SILENT]` (4,663 of 14,498 artifacts in one real store). Recall never returned them, but on long cron prompts they took all 12 slots of the first search window, so recall had to search again with 80 or 240 slots. On that store a recall for seven real cron prompts went from 1.0–3.0 s (median 2.3 s) to 0.5–1.6 s (median 1.2 s), and two of the seven that returned nothing now return 5 notes. Nothing is deleted; `MEMKRAFT_HERMES_SEARCH_CHUNKS=1` ranks them again.
