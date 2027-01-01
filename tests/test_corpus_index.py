@@ -358,3 +358,80 @@ def test_switching_corpora_reuses_each_index(tmp_path):
     target.write_text("# Zulu\nzulumarker unique text\n", encoding="utf-8")
     assert any("zulu-extra" in h["file"] for h in stores["a"].search("zulumarker", cache=False))
     ci.reset_for_tests()
+
+
+def _two_stores(tmp_path):
+    from memkraft import MemKraft
+
+    stores = []
+    for name, word in (("a", "alpha"), ("b", "bravo")):
+        mk = MemKraft(str(tmp_path / name))
+        for i in range(4):
+            mk.track(f"{word.title()}{i}", source="test")
+            mk.update(f"{word.title()}{i}", f"{word} token number {i}", source="test")
+        mk.search(f"{word} token", cache=False)
+        stores.append(mk)
+    return stores
+
+
+def test_write_then_other_corpus_search_does_not_rebuild(tmp_path, monkeypatch):
+    """One gateway serves several profiles: A writes a turn, B searches, A searches."""
+    ci.reset_for_tests()
+    a, b = _two_stores(tmp_path)
+    before = ci.stats()
+    loads = []
+    real_load = ci._load_persisted
+    monkeypatch.setattr(ci, "_load_persisted", lambda *args: loads.append(1) or real_load(*args))
+
+    for n in range(3):
+        a.update("Alpha0", f"zulumarker{n} fresh text", source="test")
+        b.search("bravo token", cache=False)
+        hits = a.search(f"zulumarker{n}", cache=False)
+        assert any("alpha0" in h["file"].lower() for h in hits)
+
+    after = ci.stats()
+    assert after["build_misses"] == before["build_misses"], "a switch after a write rebuilt the whole index"
+    assert after["incremental_updates"] >= before["incremental_updates"] + 3
+    assert not loads
+    ci.reset_for_tests()
+
+
+def test_update_after_switch_matches_a_full_rebuild(tmp_path):
+    """Changed, added and deleted files, some written behind the library's back."""
+    ci.reset_for_tests()
+    a, b = _two_stores(tmp_path)
+    a.update("Alpha0", "zulumarker fresh text", source="test")
+    files = sorted((tmp_path / "a").rglob("*.md"))
+    next(f for f in files if "alpha1" in f.name.lower()).unlink()
+    (next(f for f in files if "alpha2" in f.name.lower()).parent / "aaa-extra.md").write_text(
+        "# Extra\nyankeemarker\n", encoding="utf-8")
+    b.search("bravo token", cache=False)
+    a.search("zulumarker", cache=False)
+    updated = ci._INDEX_CACHE
+    assert ci.stats()["incremental_updates"] >= 1
+
+    ci.reset_for_tests()
+    for cache in (tmp_path / "a").rglob("corpus-tokens-*.bin"):
+        cache.unlink()
+    a.search("zulumarker", cache=False)
+    rebuilt = ci._INDEX_CACHE
+    for field in ("doc_count", "avg_doc_len", "token_doc_freq", "doc_token_freqs", "doc_lengths", "fingerprint",
+                  "path_set_hash", "doc_stat", "file_list", "content_postings", "filename_postings",
+                  "doc_id_map", "doc_to_id", "filename_lower", "token_bloom", "filename_corpus"):
+        assert getattr(updated, field) == getattr(rebuilt, field), field
+    ci.reset_for_tests()
+
+
+def test_token_cache_on_disk_is_refreshed_after_enough_updates(tmp_path, monkeypatch):
+    """Updates skip the disk cache, so it is rewritten once they add up (a restart reads it)."""
+    ci.reset_for_tests()
+    monkeypatch.setattr(ci, "_MAX_UNSAVED_DOCS", 2)
+    a, _ = _two_stores(tmp_path)
+    saves = []
+    real_save = ci._save_persisted
+    monkeypatch.setattr(ci, "_save_persisted", lambda *args: saves.append(1) or real_save(*args))
+    for n in range(6):
+        a.update("Alpha0", f"zulumarker{n} fresh text", source="test")
+        a.search(f"zulumarker{n}", cache=False)
+    assert 1 <= len(saves) <= 3
+    ci.reset_for_tests()

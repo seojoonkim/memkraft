@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import math
 import os
-from typing import Dict, List, Optional
+from datetime import date, timedelta
+from typing import Callable, Dict, Iterable, List, Optional
 
 _RECENCY_MAX = 0.05
+_RECENCY_OLDER = 0.02  # most a note dated a week ago or earlier can get
 # Scores are rounded to 2 decimals; keep a margin so rounding can't
 # reorder a pruned doc above a kept one.
 _ROUND_MARGIN = 0.011
@@ -27,6 +29,69 @@ PRUNE_MIN_CANDIDATES = 256
 
 def prune_enabled() -> bool:
     return os.environ.get("MEMKRAFT_DISABLE_TOPK_PRUNE") != "1"
+
+
+def recency_bound(vocabulary: Iterable[str], today: Optional[date] = None) -> Callable[[Dict[str, int]], float]:
+    """Return ``f(doc_tf)``: the largest recency bonus a doc can get, without reading it.
+
+    The full bonus needs a ``**YYYY-MM-DD**`` from the last 7 days or later, so
+    that date's year, month and day are all body tokens.  Tokens present without
+    forming a date only make the bound looser, never too low.
+    """
+    today = today or date.today()
+    year = str(today.year)
+    week = [tuple((today - timedelta(days=n)).isoformat().split("-")) for n in range(7)]
+    later_months = {"%02d" % m for m in range(today.month + 1, 13)}
+    later_days = {"%02d" % d for d in range(today.day + 1, 32)}
+    later_years = {t for t in vocabulary if len(t) == 4 and t > year and t.isdigit()}
+    month, months = "%02d" % today.month, {"%02d" % m for m in range(1, 13)}
+
+    def bound(doc_tf: Dict[str, int]) -> float:
+        for y, m, d in week:
+            if d in doc_tf and m in doc_tf and y in doc_tf:
+                return _RECENCY_MAX
+        tokens = doc_tf.keys()
+        if year in doc_tf and (
+            not tokens.isdisjoint(later_months)
+            or (month in doc_tf and not tokens.isdisjoint(later_days))
+        ):
+            return _RECENCY_MAX
+        if not tokens.isdisjoint(later_years) and not tokens.isdisjoint(months):
+            return _RECENCY_MAX
+        return _RECENCY_OLDER
+
+    return bound
+
+
+def phrase_bounds(query_tokens: List[str], postings: Dict[str, Iterable]) -> Dict:
+    """Largest phrase bonus per doc (keys as in ``postings``), without reading files.
+
+    ``search`` looks for "a b" as plain text, so "a" may be the end of a longer
+    word and "b" the start of one (Korean endings: "재회상 시간이" contains
+    "회상 시간").  A doc can hold the pair only if it has a word ending in "a"
+    and a word starting with "b".  Docs that are missing cannot get a bonus.
+    """
+    pairs = len(query_tokens) - 1
+    if pairs < 1:
+        return {}
+    lefts, rights = tuple(set(query_tokens[:-1])), tuple(set(query_tokens[1:]))
+    ends: Dict = {}
+    starts: Dict = {}
+    for word, docs in postings.items():
+        if word.endswith(lefts):
+            mask = sum(1 << i for i in range(pairs) if word.endswith(query_tokens[i]))
+            for doc in docs:
+                ends[doc] = ends.get(doc, 0) | mask
+        if word.startswith(rights):
+            mask = sum(1 << i for i in range(pairs) if word.startswith(query_tokens[i + 1]))
+            for doc in docs:
+                starts[doc] = starts.get(doc, 0) | mask
+    out = {}
+    for doc, mask in ends.items():
+        both = mask & starts.get(doc, 0)
+        if both:
+            out[doc] = 0.15 * bin(both).count("1") / pairs
+    return out
 
 
 def score_upper_bound(
@@ -39,8 +104,17 @@ def score_upper_bound(
     log_idf: Dict[str, float],
     total_lin: float,
     doc_tf: Optional[Dict[str, int]],
+    bm25: Optional[float] = None,
+    recency: float = _RECENCY_MAX,
+    phrase: float = 0.15,
 ) -> float:
-    """Upper bound on ``search``'s final score for one candidate doc."""
+    """Upper bound on ``search``'s final score for one candidate doc.
+
+    ``bm25`` is the doc's normalised BM25 score when the caller has it (it needs
+    only the in-memory TF map); it replaces the looser per-token maximum.
+    ``recency`` is the doc's own limit from :func:`recency_bound`,
+    ``phrase`` the one from :func:`phrase_bounds`.
+    """
     if doc_tf is None:
         return 2.0  # unknown body tokens: never prune
     filename_lower = md.stem.lower().replace("-", " ")
@@ -67,19 +141,11 @@ def score_upper_bound(
             matched_log += log_idf[t]
     total = total_lin or 1.0
     token_ub = matched_lin / total
-    # Phrase bonus needs both bigram tokens in the body; heading bonus needs
-    # ``query_lower`` inside a line, impossible once exact match is ruled out.
-    phrase_ub = 0.0
-    if len(query_tokens) >= 2:
-        hits = sum(
-            1
-            for i in range(len(query_tokens) - 1)
-            if query_tokens[i] in doc_tf and query_tokens[i + 1] in doc_tf
-        )
-        phrase_ub = 0.15 * hits / (len(query_tokens) - 1)
+    # Heading bonus needs ``query_lower`` inside a line, impossible once exact
+    # match is ruled out.
     # bm25 term per token < idf_log * (k1+1); normalised by sum(lin)*(k1+1).
-    bm25_ub = min(1.0, matched_log / total)
-    return min(1.0, 0.45 * token_ub + 0.30 * bm25_ub + phrase_ub + _RECENCY_MAX)
+    bm25_ub = min(1.0, matched_log / total if bm25 is None else bm25)
+    return min(1.0, 0.45 * token_ub + 0.30 * bm25_ub + phrase + recency)
 
 
 def build_idf_tables(query_tokens: List[str], doc_count: int, token_doc_freq: Dict[str, int]):

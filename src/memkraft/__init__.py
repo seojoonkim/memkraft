@@ -1,6 +1,6 @@
 """MemKraft — The compound knowledge system for AI agents"""
 
-__version__ = "4.5.6"
+__version__ = "4.5.7"
 
 from .core import MemKraft as _BaseMemKraft
 from .bitemporal import BitemporalMixin

@@ -1403,6 +1403,10 @@ class MemKraft:
             _lin, _log, _tot = _sp.build_idf_tables(query_tokens, doc_count, token_doc_freq)
             _interior = _raw_q_tokens[1:-1]
             _pos = {m: i for i, m in enumerate(_all_files_iter)}
+            _recency = _sp.recency_bound(token_doc_freq)
+            _by_doc = _sp.phrase_bounds(query_tokens, _idx.content_postings)
+            _doc_key = _idx.doc_to_id.get if _use_doc_ids else (lambda m: m)
+            _phrase = {m: _by_doc.get(_doc_key(m), 0.0) for m in _all_files_iter}
             _bounds = {
                 m: _sp.score_upper_bound(
                     md=m,
@@ -1413,19 +1417,43 @@ class MemKraft:
                     log_idf=_log,
                     total_lin=_tot,
                     doc_tf=doc_token_freqs.get(m),
+                    recency=_recency(doc_token_freqs.get(m) or {}),
+                    phrase=_phrase[m],
                 )
                 for m in _all_files_iter
             }
             _all_files_iter = sorted(_all_files_iter, key=lambda m: (-_bounds[m], _pos[m]))
-            _prune = {"pos": _pos, "bounds": _bounds, "best": {}, "since": 0}
+            _prune = {"pos": _pos, "bounds": _bounds, "best": {}, "since": 0, "kth": None}
 
         for md in _all_files_iter:
             if _prune is not None:
                 _prune["since"] += 1
                 if _prune["since"] >= 32:
                     _prune["since"] = 0
-                    if _sp.can_stop(_prune["bounds"][md], _sp.kth_best(_prune["best"], int(result_limit))):
+                    _prune["kth"] = _sp.kth_best(_prune["best"], int(result_limit))
+                    if _sp.can_stop(_prune["bounds"][md], _prune["kth"]):
                         break
+                # The ordering bound is loose for long queries (every token
+                # counts at its maximum), so most docs pass it.  The real BM25
+                # score needs no file read; skip the doc when even that cannot
+                # reach the window.
+                if _prune["kth"] is not None and _prune["bounds"][md] <= 1.0:
+                    _bm25 = self._bm25_score(
+                        query_tokens=query_tokens,
+                        doc_tf=doc_token_freqs[md],
+                        doc_length=doc_lengths.get(md, 0),
+                        avg_doc_length=avg_doc_len,
+                        doc_count=doc_count,
+                        token_doc_freq=token_doc_freq,
+                        filename_tokens=set(self._search_tokens(md.stem.lower().replace("-", " "))),
+                    ) / ((_tot or 1.0) * 2.5)
+                    if _sp.can_stop(_sp.score_upper_bound(
+                        md=md, query_lower=query_lower, query_tokens=query_tokens,
+                        interior_tokens=_interior, lin_idf=_lin, log_idf=_log, total_lin=_tot,
+                        doc_tf=doc_token_freqs[md], bm25=_bm25, recency=_recency(doc_token_freqs[md]),
+                        phrase=_phrase[md],
+                    ), _prune["kth"]):
+                        continue
             # v2.9: when the inverted-index candidate selection is
             # active, every doc in _all_files_iter is by construction
             # a candidate that would have passed the per-doc

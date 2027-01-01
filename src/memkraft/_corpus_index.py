@@ -126,6 +126,8 @@ class CorpusIndex:
     # before doing any candidate selection / alias expansion bookkeeping.
     token_bloom: set = field(default_factory=set)
     filename_corpus: str = ""
+    # Documents updated in memory since the on-disk token cache was written.
+    unsaved_docs: int = 0
 
 
 # ── Module-level singleton ────────────────────────────────────────
@@ -163,6 +165,10 @@ _VERIFIED_AT: float = 0.0
 _VERIFIED_KEY: str = ""
 _TTL_HITS = 0
 _INCREMENTAL_UPDATES = 0
+# In-memory updates skip the on-disk token cache (reading and writing it costs
+# seconds of CPU on a 44k-file store).  Once this many documents changed, one
+# full pass rewrites it so a restarted process does not re-read too much.
+_MAX_UNSAVED_DOCS = 500
 
 
 def _compute_fingerprint(files: Iterable[Path]) -> tuple[bytes, list[tuple[Path, dict]]]:
@@ -515,8 +521,16 @@ def _try_incremental_update(
     pending_paths: Set[Path],
     search_tokens_fn: Callable[[str], list],
     read_text_fn: Optional[Callable[[Path], Optional[str]]],
+    same_corpus: bool = False,
+    persisted: bool = False,
 ) -> typing.Optional[CorpusIndex]:
-    """Return an updated index if all observed changes match pending paths."""
+    """Return an updated index if all observed changes match pending paths.
+
+    With ``same_corpus`` the caller knows ``cached`` was built for this very
+    corpus, so the stat comparison alone decides what to re-read and changes
+    need not be pending.  That is the normal case in a host serving several
+    corpora: the pending set is dropped whenever another corpus is searched.
+    """
     current_stat = {path: (stat["mtime_ns"], stat["size"]) for path, stat in items}
     current_paths = set(current_stat)
     cached_paths = set(cached.doc_stat)
@@ -531,7 +545,12 @@ def _try_incremental_update(
     # path identity through realpath but keep the snapshot paths as keys.
     pending_identities = {os.path.realpath(str(path)) for path in pending_paths}
     changed_identities = {os.path.realpath(str(path)) for path in changed_paths}
-    if not changed_paths or not changed_identities.issubset(pending_identities):
+    if not changed_paths:
+        return None
+    if not same_corpus and not changed_identities.issubset(pending_identities):
+        return None
+    unsaved = cached.unsaved_docs + len(changed_paths)
+    if persisted and unsaved > _MAX_UNSAVED_DOCS:
         return None
 
     doc_token_freqs = dict(cached.doc_token_freqs)
@@ -548,13 +567,15 @@ def _try_incremental_update(
         doc_token_freqs[path] = tf_map
         doc_lengths[path] = doc_len
 
-    return _derive_index_from_token_maps(
+    updated = _derive_index_from_token_maps(
         doc_token_freqs=doc_token_freqs,
         doc_lengths=doc_lengths,
         items=items,
         search_tokens_fn=search_tokens_fn,
         fingerprint=fingerprint,
     )
+    updated.unsaved_docs = unsaved
+    return updated
 
 
 def _build_index(
@@ -807,7 +828,7 @@ def _get_corpus_index_keyed(
 
     result = _get_corpus_index_scanned(
         all_md_files_fn, search_tokens_fn, read_text_fn, trust_write_hooks,
-        stat_snapshot_fn, persist_path,
+        stat_snapshot_fn, persist_path, corpus_key,
     )
     if trust_write_hooks and corpus_key:
         with _INDEX_LOCK:
@@ -821,6 +842,7 @@ def _get_corpus_index_keyed(
 
 def _get_corpus_index_scanned(
     all_md_files_fn, search_tokens_fn, read_text_fn, trust_write_hooks, stat_snapshot_fn, persist_path,
+    corpus_key="",
 ) -> CorpusIndex:
     global _INDEX_CACHE, _BUILD_HITS, _BUILD_MISSES, _INDEX_GENERATION, _FAST_HITS, _INCREMENTAL_UPDATES
 
@@ -870,7 +892,7 @@ def _get_corpus_index_scanned(
             _PENDING_INVALIDATIONS.clear()
             _BUILD_HITS += 1
             return cached
-        if trust_write_hooks and cached is not None and pending_snapshot:
+        if trust_write_hooks and cached is not None and (pending_snapshot or corpus_key):
             incremental = _try_incremental_update(
                 cached,
                 items,
@@ -878,6 +900,8 @@ def _get_corpus_index_scanned(
                 pending_snapshot,
                 search_tokens_fn,
                 read_text_fn,
+                same_corpus=bool(corpus_key),
+                persisted=persist_path is not None and _persist_enabled(),
             )
             if incremental is not None:
                 _INDEX_CACHE = incremental

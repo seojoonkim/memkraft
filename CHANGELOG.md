@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [4.5.7] — 2027-01-02
+
+- Recall on large stores is faster in two cases that ran past Hermes' 8 s limit. (1) When one gateway serves several profiles, a recall in another profile between two turns made the next recall rebuild the whole index; it now re-reads only the changed files, and the token cache on disk is rewritten after 500 changed documents. (2) A 400-character question shares a word with nearly every note, so search opened 17,000-43,000 files; it now skips notes whose best possible score, computed from the index in memory, cannot reach the result window. Replaying 30 real recalls in their live order on store copies, the 11 recalls on a 44,000-file store went from a median of 8.1 s to 4.3 s (CPU 5.9 s to 3.6 s) and from 6 over 8 s to 1. Results equal a full scan: 15 of 15 real long-question searches and randomized tests. `MEMKRAFT_DISABLE_TOPK_PRUNE=1` turns the skipping off.
+
 ## [4.5.6] — 2027-01-02
 
 - Hermes recall no longer repeats notes that are still in the conversation after Hermes rebuilds the agent. The list of already sent notes (#173) lived only in the provider object, and Hermes drops an idle agent after an hour while the conversation goes on, so the next turn started with an empty list. Recall now also reads the session's own sent texts from Hermes' `state.db` (read-only, active rows only). In 14 hours of real turns (202 recalled lines, five profiles) 13 lines repeated a note still in context; the new rule drops all 13 and keeps the 15 repeats that followed a compaction, because those notes had left the context. If `state.db` is missing, busy or has an older schema, the in-memory list works as before.

@@ -76,6 +76,13 @@ scan for 15 seconds (`MEMKRAFT_HERMES_STAT_TTL`, `0` disables); writes made by
 the provider invalidate immediately, and edits from other processes appear
 within that window.
 
+One gateway often serves several stores. After a turn is written, the next
+recall re-reads only the changed files even if another profile searched in
+between; the token cache on disk is rewritten once 500 documents have changed.
+Long questions skip notes whose best possible score, computed from the index in
+memory, cannot reach the result window. Results are the same as a full scan
+(`MEMKRAFT_DISABLE_TOPK_PRUNE=1` turns the skipping off).
+
 Each completed turn is stored twice: as an artifact with provenance and inside
 a `live-notes/hermes-session-*` chunk. Recall ranks the artifact only; a chunk
 holding a turn that has no artifact stays searchable. No file is deleted. Set
