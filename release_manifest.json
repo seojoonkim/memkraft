@@ -920,7 +920,6 @@
       "scripts/ff_merge_pr.sh",
       "scripts/install_hermes_plugin.py",
       "setup.py",
-      "src/memkraft/recall_scope.py",
       "tests/conformance/**",
       "tests/conftest.py",
       "tests/golden/README.md",
