@@ -41,6 +41,49 @@ def test_scope_rank_orders_same_chat_unknown_other_group_then_dm(tmp_path):
     assert out == [mine_old, mine_new, "facts/rule.md", other, dm]
 
 
+def test_dm_note_without_a_chat_type_still_goes_last(tmp_path):
+    # Artifacts written before 4.5.5 can hold a chat id but no chat type.
+    home = tmp_path / "home"
+    home.mkdir()
+    _state_db(home, [("s-dm", "111", "dm", None), ("s-dm2", "111", "group", None)])
+    base = tmp_path / "store"
+    typed_by_id = _artifact(base, "dm_untyped", {"session_id": "gone", "chat_id": "111"})
+    mislabelled = _artifact(base, "dm_mislabelled", {"session_id": "s-dm2"})
+    unknown_type = _artifact(base, "no_type", {"session_id": "gone", "chat_id": "999"})
+    other = _artifact(base, "other", {"chat_id": "-2", "chat_type": "group"})
+    hits = [{"file": f} for f in (typed_by_id, mislabelled, unknown_type, other)]
+    out = [h["file"] for h in scope_rank(hits, "-1", ChatIndex(base, home))]
+    assert out == [other, typed_by_id, mislabelled, unknown_type]
+
+
+def test_failed_session_read_is_not_remembered(tmp_path, monkeypatch):
+    from memkraft import recall_scope
+
+    home = tmp_path / "home"
+    home.mkdir()
+    _state_db(home, [("s-dm", "111", "dm", None)])
+    base = tmp_path / "store"
+    dm = _artifact(base, "dm", {"session_id": "s-dm"})
+    other = _artifact(base, "other", {"chat_id": "-2", "chat_type": "group"})
+    hits = [{"file": dm}, {"file": other}]
+    clock = [1000.0]
+    monkeypatch.setattr(recall_scope.time, "monotonic", lambda: clock[0])
+    connect, calls = sqlite3.connect, []
+
+    def locked(*args, **kwargs):
+        calls.append(1)
+        raise sqlite3.OperationalError("database is locked")
+
+    index = ChatIndex(base, home)
+    monkeypatch.setattr(recall_scope.sqlite3, "connect", locked)
+    for _ in range(2):  # meanwhile the note may be private, so it is not put first
+        assert [h["file"] for h in scope_rank(hits, "-1", index)] == [other, dm]
+    assert len(calls) == 1  # a locked database is not retried for every note
+    monkeypatch.setattr(recall_scope.sqlite3, "connect", connect)
+    clock[0] += 31
+    assert [h["file"] for h in scope_rank(hits, "-1", index)] == [other, dm]
+
+
 class _Store:
     def __init__(self, base, hits):
         self.base_dir = str(base)
@@ -75,6 +118,18 @@ def _provider(tmp_path, chat_id, chat_type):
 
 
 def test_group_prefetch_prefers_its_own_chat_over_private_dm(tmp_path):
+    p = _provider(tmp_path, "-1", "group")
+    text = p.prefetch("logo 좀 더 추상적으로", session_id="s")
+    lines = [l for l in text.splitlines() if l.startswith("- ")]
+    assert lines and all("this group's own note" in l for l in lines)
+
+
+def test_group_prefetch_keeps_its_scope_when_the_reranker_gives_up(tmp_path, monkeypatch):
+    from memkraft import recall_rerank
+
+    monkeypatch.setattr(recall_rerank, "settings_for",
+                        lambda *a, **k: recall_rerank.Settings("some-model", 0.0))
+    monkeypatch.setattr(recall_rerank, "rerank", lambda query, hits, *a, **k: (hits, "timeout"))
     p = _provider(tmp_path, "-1", "group")
     text = p.prefetch("logo 좀 더 추상적으로", session_id="s")
     lines = [l for l in text.splitlines() if l.startswith("- ")]

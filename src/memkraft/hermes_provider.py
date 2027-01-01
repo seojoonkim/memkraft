@@ -951,7 +951,7 @@ class MemKraftMemoryProvider(MemoryProvider):
                     query, self._recall_hits(query, want=max(want, recall_rerank.pool_size())),
                     rerank.model, rerank.min_score,
                     wait_s=recall_rerank.RECALL_DEADLINE_S - (time.monotonic() - started))
-                if outcome != "ok":
+                if outcome != "ok" and not self._scoped():
                     results = results[:want]
             else:
                 results = self._recall_hits(
@@ -1084,7 +1084,7 @@ class MemKraftMemoryProvider(MemoryProvider):
             hit for hit in _diversify_hits(self._filter_stub_hits(raw), keep_boilerplate=True)
             if not _is_stored_job_prompt_hit(hit)
         ]
-        return self._drop_forgotten(fallback, table, want)[:want]
+        return self._drop_forgotten(fallback, table, max(want, pool))[:max(want, pool)]
 
     @staticmethod
     def _forgotten_table(base: Path) -> Optional[Dict[int, Any]]:

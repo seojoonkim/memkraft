@@ -82,7 +82,9 @@ In a group chat (Hermes passes `chat_id` and `chat_type`), recall puts notes
 written in that same chat first and notes from a private DM last, so a short
 group message does not pull up the owner's private conversation. The ranking
 reuses the candidates of the normal search. New artifacts store `chat_id` and
-`chat_type`; older ones are mapped through Hermes' `state.db` (read-only).
+`chat_type`; older ones are mapped through Hermes' `state.db` (read-only). Notes
+whose chat type cannot be determined are ranked last with the DM notes. This is
+an ordering, not a filter: a DM note can still fill a slot nothing else fills.
 
 Stores written before 4.5.1 also hold whole scheduled-job prompts whose run
 answered only `[SILENT]` (newer versions do not store these). Recall never

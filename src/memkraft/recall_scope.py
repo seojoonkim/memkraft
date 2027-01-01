@@ -10,8 +10,10 @@ notes from a private DM go last, so they only fill slots nothing else can.
 Which chat an artifact came from is read from its provenance (``chat_id`` /
 ``chat_type``, written since this change).  Older artifacts only carry a
 ``session_id``; Hermes' own session table (``<hermes_home>/state.db``) maps it
-to a chat, read-only and once per process.  Notes with no known chat (cron
-runs, rules, facts) keep their rank between same-chat and other-chat notes.
+to a chat, read-only.  Notes with no known chat (cron runs, rules, facts) keep
+their rank between same-chat and other-chat notes.  A note whose chat is known
+but not its type, or whose session cannot be looked up right now, may be from
+the DM, so it is ranked last with the DM notes.
 """
 
 from __future__ import annotations
@@ -28,6 +30,8 @@ DM_TYPES = frozenset({"dm", "private", "direct"})
 
 _Chat = Tuple[str, str]  # (chat_id, chat_type); ("", "") when unknown
 _SESSION_CACHE_TTL_S = 300.0
+_SESSION_RETRY_S = 30.0
+_UNREADABLE: _Chat = ("?", "")  # session table could not be read; never cached
 
 
 def is_group(chat_type: str) -> bool:
@@ -41,18 +45,22 @@ class ChatIndex:
         self._base = Path(base_dir)
         self._state_db = Path(hermes_home) / "state.db" if hermes_home else None
         self._artifact: Dict[str, _Chat] = {}
-        self._sessions: Dict[str, _Chat] = {}
+        self._sessions: Dict[str, str] = {}  # session id -> chat id
+        self._types: Dict[str, str] = {}  # chat id -> chat type
         self._parents: Dict[str, str] = {}
-        self._loaded_at = 0.0
+        self._reload_at = 0.0
+        self._readable = True
         self._lock = threading.Lock()
 
-    def _load_sessions(self) -> None:
+    def _load_sessions(self) -> bool:
+        """Refresh the session table; False while it cannot be read."""
         now = time.monotonic()
-        if self._loaded_at and now - self._loaded_at < _SESSION_CACHE_TTL_S:
-            return
-        self._loaded_at = now
+        if now < self._reload_at:
+            return self._readable
+        self._reload_at = now + _SESSION_CACHE_TTL_S
+        self._readable = True
         if self._state_db is None or not self._state_db.is_file():
-            return
+            return True
         try:
             con = sqlite3.connect("file:{}?mode=ro".format(self._state_db), uri=True, timeout=1.0)
             try:
@@ -61,23 +69,31 @@ class ChatIndex:
             finally:
                 con.close()
         except sqlite3.Error:
-            return
-        sessions: Dict[str, _Chat] = {}
+            self._reload_at = now + _SESSION_RETRY_S
+            self._readable = False
+            return False
+        sessions: Dict[str, str] = {}
+        types: Dict[str, str] = {}
         parents: Dict[str, str] = {}
         for sid, chat_id, chat_type, parent in rows:
             if chat_id:
-                sessions[str(sid)] = (str(chat_id), str(chat_type or "").lower())
+                cid = str(chat_id)
+                sessions[str(sid)] = cid
+                # One chat can carry both labels; a DM label always wins.
+                if types.get(cid) not in DM_TYPES:
+                    types[cid] = str(chat_type or "").lower() or types.get(cid, "")
             if parent:
                 parents[str(sid)] = str(parent)
-        self._sessions, self._parents = sessions, parents
+        self._sessions, self._types, self._parents = sessions, types, parents
+        return True
 
     def _session_chat(self, session_id: str) -> _Chat:
         # Compression children and subagents inherit the chat of their root.
         seen = 0
         while session_id and seen < 32:
-            chat = self._sessions.get(session_id)
-            if chat:
-                return chat
+            cid = self._sessions.get(session_id)
+            if cid:
+                return (cid, self._types.get(cid, ""))
             session_id = self._parents.get(session_id, "")
             seen += 1
         return ("", "")
@@ -95,17 +111,25 @@ class ChatIndex:
                 record = {}
             prov = record.get("provenance") or {}
             chat: _Chat = ("", "")
+            readable = True
             if prov.get("chat_id"):
-                chat = (str(prov["chat_id"]), str(prov.get("chat_type") or "").lower())
+                cid, ctype = str(prov["chat_id"]), str(prov.get("chat_type") or "").lower()
+                if not ctype:
+                    readable = self._load_sessions()
+                    ctype = self._types.get(cid, "")
+                chat = (cid, ctype)
             elif prov.get("session_id"):
-                self._load_sessions()
+                readable = self._load_sessions()
                 chat = self._session_chat(str(prov["session_id"]))
-            self._artifact[rel] = chat
+                if not readable and not chat[0]:
+                    chat = _UNREADABLE
+            if readable:
+                self._artifact[rel] = chat
             return chat
 
 
 def scope_rank(hits: List[Dict[str, Any]], chat_id: str, index: ChatIndex) -> List[Dict[str, Any]]:
-    """Stable reorder: same chat, unknown chat, other group, private DM."""
+    """Stable reorder: same chat, no chat, other group, private DM or untyped chat."""
     buckets: Tuple[List[Dict[str, Any]], ...] = ([], [], [], [])
     for hit in hits:
         cid, ctype = index.chat_of(str(hit.get("file") or ""))
@@ -113,7 +137,7 @@ def scope_rank(hits: List[Dict[str, Any]], chat_id: str, index: ChatIndex) -> Li
             buckets[1].append(hit)
         elif cid == chat_id:
             buckets[0].append(hit)
-        elif ctype in DM_TYPES:
+        elif not ctype or ctype in DM_TYPES:
             buckets[3].append(hit)
         else:
             buckets[2].append(hit)
